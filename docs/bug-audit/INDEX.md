@@ -21,7 +21,7 @@ Entire project. No audit performed yet.
 
 ## Active findings
 
-- BUG-001 [P0 · Open] Cleanup can overwrite a printable part — Two parts with different contents can end up as one file after a successful cleanup. — `scripts/humanize_sorted_names.sh`
+- BUG-001 [P0 · Open] Cleanup can overwrite a printable part — Two parts with different contents can end up as one file after a successful cleanup. — `scripts/humanize_sorted_names.sh`, `scripts/humanize_sorted_names.sh`
 
 ## Awaiting countersign
 
