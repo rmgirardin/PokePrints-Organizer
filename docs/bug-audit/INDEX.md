@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-01
-Active findings: 18 (P0 3 · P1 6 · P2 8 · P3 1) · Awaiting countersign: 0 · Closed: 0
+Active findings: 19 (P0 3 · P1 6 · P2 9 · P3 1) · Awaiting countersign: 0 · Closed: 0
 
 ## Remaining areas from latest audit
 
@@ -38,6 +38,7 @@ Entire project. No audit performed yet.
 - BUG-016 [P2 · Open] A repeated copy import duplicates the same models — Running a copy import twice can add a second full copy of every unchanged project. — `scripts/sort_pokemon_models.sh`
 - BUG-017 [P2 · Open] The dry-run omits file renames and project removals — Someone following the quick start cannot inspect all the changes that will run on apply. — `scripts/run_pokemon_pipeline.sh`, `scripts/normalize_sorted_names.sh`, `scripts/humanize_sorted_names.sh`
 - BUG-018 [P2 · Open] Matching can invent one species or discard another — The detected species can depend on the order of unrelated folder names. — `scripts/sort_pokemon_models.sh`
+- BUG-019 [P2 · Open] Cleanup makes hidden Finder metadata visible — A project's `.DS_Store` can become a visible `Ds Store` file and count toward its gallery totals. — `scripts/normalize_sorted_names.sh`, `scripts/humanize_sorted_names.sh`
 - BUG-009 [P3 · Open] Running either cleanup preview creates a reports folder — A dry-run changes the tree even when there are no projects to rename. — `scripts/normalize_sorted_names.sh`, `scripts/humanize_sorted_names.sh`
 
 ## Awaiting countersign
