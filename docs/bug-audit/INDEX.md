@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-01
-Active findings: 21 (P0 3 · P1 6 · P2 11 · P3 1) · Awaiting countersign: 0 · Closed: 0
+Active findings: 22 (P0 3 · P1 6 · P2 12 · P3 1) · Awaiting countersign: 0 · Closed: 0
 
 ## Remaining areas from latest audit
 
@@ -41,6 +41,7 @@ Entire project. No audit performed yet.
 - BUG-019 [P2 · Open] Cleanup makes hidden Finder metadata visible — A project's `.DS_Store` can become a visible `Ds Store` file and count toward its gallery totals. — `scripts/normalize_sorted_names.sh`, `scripts/humanize_sorted_names.sh`
 - BUG-020 [P2 · Open] Gallery ranking misses Color in underscore-separated filenames — A generic photo can win even when an explicitly labeled color preview exists. — `scripts/build_project_photo_directory.sh`
 - BUG-021 [P2 · Open] A flattened project containing only an OBJ disappears from the gallery — A model without a preview can vanish from the directory instead of receiving a no-image card. — `scripts/build_project_photo_directory.sh`
+- BUG-022 [P2 · Open] Finder lookups can stall cleanup even in symlink mode — Sorting or rebuilding on an unattended Mac can spend minutes waiting on Finder to inspect an ordinary file. — `scripts/normalize_sorted_names.sh`
 - BUG-009 [P3 · Open] Running either cleanup preview creates a reports folder — A dry-run changes the tree even when there are no projects to rename. — `scripts/normalize_sorted_names.sh`, `scripts/humanize_sorted_names.sh`
 
 ## Awaiting countersign
