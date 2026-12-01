@@ -43,7 +43,7 @@ Entire project. No audit performed yet.
 - BUG-021 [P2 · Open] A flattened project containing only an OBJ disappears from the gallery — A model without a preview can vanish from the directory instead of receiving a no-image card. — `scripts/build_project_photo_directory.sh`
 - BUG-022 [P2 · Open] Finder lookups can stall cleanup even in symlink mode — Sorting or rebuilding on an unattended Mac can spend minutes waiting on Finder to inspect an ordinary file. — `scripts/normalize_sorted_names.sh`
 - BUG-023 [P2 · Open] An empty later import erases the record of the previous batch — The only record linking an original month folder to a renamed project can disappear on the next run. — `scripts/sort_pokemon_models.sh`
-- BUG-024 [P2 · Open] A capitalization-only project rename fails on a standard Mac volume — A project that already has the intended spelling except for capitalization can block the cleanup. — `scripts/normalize_sorted_names.sh`
+- BUG-024 [P2 · Open] A capitalization-only project rename fails on a standard Mac volume — A change in capitalization can stop cleanup and remove a working shortcut to the project. — `scripts/normalize_sorted_names.sh`
 - BUG-009 [P3 · Open] Running either cleanup preview creates a reports folder — A dry-run changes the tree even when there are no projects to rename. — `scripts/normalize_sorted_names.sh`, `scripts/humanize_sorted_names.sh`
 
 ## Awaiting countersign
