@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-01
-Active findings: 10 (P0 2 · P1 5 · P2 2 · P3 1) · Awaiting countersign: 0 · Closed: 0
+Active findings: 11 (P0 3 · P1 5 · P2 2 · P3 1) · Awaiting countersign: 0 · Closed: 0
 
 ## Remaining areas from latest audit
 
@@ -23,6 +23,7 @@ Entire project. No audit performed yet.
 
 - BUG-001 [P0 · Open] Cleanup can overwrite a printable part — Two parts with different contents can end up as one file after a successful cleanup. — `scripts/humanize_sorted_names.sh`
 - BUG-002 [P0 · Open] A gallery rebuild can delete the model library — A parent folder selected as gallery output loses the sorted library and unrelated files during replacement. — `scripts/build_project_photo_directory.sh`
+- BUG-011 [P0 · Open] Normalization can replace an ordinary file with a shortcut — A regular file that shares its name with a project in another species folder can disappear. — `scripts/normalize_sorted_names.sh`
 - BUG-003 [P1 · Open] Sorting can move unrelated folders from the input tree — A run in a mixed folder can move unrelated data, including Git metadata, into `_Unmapped`. — `scripts/sort_pokemon_models.sh`
 - BUG-004 [P1 · Open] Sorting can select its own output as an input project — A second import can try to move an existing sorted library into itself. — `scripts/sort_pokemon_models.sh`
 - BUG-005 [P1 · Open] A linked project loses its photo and file count in the gallery — A multi-Pokémon project appears empty when viewed under a species that links to it. — `scripts/build_project_photo_directory.sh`
