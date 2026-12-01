@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-01
-Active findings: 12 (P0 3 · P1 6 · P2 2 · P3 1) · Awaiting countersign: 0 · Closed: 0
+Active findings: 13 (P0 3 · P1 6 · P2 3 · P3 1) · Awaiting countersign: 0 · Closed: 0
 
 ## Remaining areas from latest audit
 
@@ -32,6 +32,7 @@ Entire project. No audit performed yet.
 - BUG-012 [P1 · Open] A failed project rename removes working shortcuts — A cleanup can stop before it renames a project and still remove its existing links. — `scripts/normalize_sorted_names.sh`
 - BUG-007 [P2 · Open] Different projects can display the same gallery photo — Two gallery cards can show one project's preview even though each source project has its own image. — `scripts/build_project_photo_directory.sh`
 - BUG-008 [P2 · Open] Recognized species spellings with accents or gender symbols land in Unmapped — Projects named `Flabébé` and `Nidoran♀` are missed even though their species are in the local catalog. — `scripts/sort_pokemon_models.sh`
+- BUG-013 [P2 · Open] Cleanup renames files inside a custom gallery — An already published gallery inside the sorted tree can stop displaying previews after a cleanup. — `scripts/humanize_sorted_names.sh`, `scripts/normalize_sorted_names.sh`
 - BUG-009 [P3 · Open] Running either cleanup preview creates a reports folder — A dry-run changes the tree even when there are no projects to rename. — `scripts/normalize_sorted_names.sh`, `scripts/humanize_sorted_names.sh`
 
 ## Awaiting countersign
