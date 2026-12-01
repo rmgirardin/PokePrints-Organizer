@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-01
-Active findings: 1 (P0 1 · P1 0 · P2 0 · P3 0) · Awaiting countersign: 0 · Closed: 0
+Active findings: 2 (P0 2 · P1 0 · P2 0 · P3 0) · Awaiting countersign: 0 · Closed: 0
 
 ## Remaining areas from latest audit
 
@@ -22,6 +22,7 @@ Entire project. No audit performed yet.
 ## Active findings
 
 - BUG-001 [P0 · Open] Cleanup can overwrite a printable part — Two parts with different contents can end up as one file after a successful cleanup. — `scripts/humanize_sorted_names.sh`
+- BUG-002 [P0 · Open] A gallery rebuild can delete the model library — A parent folder selected as gallery output loses the sorted library and unrelated files during replacement. — `scripts/build_project_photo_directory.sh`
 
 ## Awaiting countersign
 
