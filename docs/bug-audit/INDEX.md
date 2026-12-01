@@ -1,0 +1,34 @@
+# Bug audit index — PokePrints Organizer
+
+<!-- DERIVED FILE. Do not edit; run bug_audit.py build after changing
+     canonical records. Canonical: passes.md (pass history; the latest
+     Pass block holds health, coverage, and gaps at that audit)
+     and BUG-*.md (one finding each). Read a BUG file only when its
+     row is relevant to what you are working on. The HTML report is
+     derived too; never read it during an audit.
+     Verified rows show N/2 — how many distinct verifiers have signed. A
+     Verified finding closes at 2. Dismissed findings close without signatures.
+     Sign only work you checked yourself, under your own name. -->
+
+No audit performed yet.
+Audit confidence: Not assessed
+Findings updated: 2026-12-01
+Active findings: 1 (P0 1 · P1 0 · P2 0 · P3 0) · Awaiting countersign: 0 · Closed: 0
+
+## Remaining areas from latest audit
+
+Entire project. No audit performed yet.
+
+## Active findings
+
+- BUG-001 [P0 · Open] Cleanup can overwrite a printable part — Two parts with different contents can end up as one file after a successful cleanup. — `scripts/humanize_sorted_names.sh`
+
+## Awaiting countersign
+
+Verified, but not yet signed by 2 distinct verifiers.
+
+(none)
+
+## Closed
+
+(none)

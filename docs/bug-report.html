@@ -1,0 +1,890 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PokePrints Organizer — Bug Report</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0c0f13;
+      --surface: #10151b;
+      --surface-raised: #141a21;
+      --panel: #131a22;
+      --border: #1e2833;
+      --hairline: #171f29;
+      --text: #e8eef5;
+      --bright: #f4f8fc;
+      --muted: #a7b4c2;
+      --dim: #7c8b9c;
+      --faint: #5f6d7d;
+      --link: #8ec0ff;
+      --p0: #ff6673;
+      --p1: #ffad66;
+      --p2: #f1cf63;
+      --p3: #62d6b0;
+      --fix: #ffc98f;
+      --verified: #62d6b0;
+      --sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+      --radius: 10px;
+    }
+
+    * { box-sizing: border-box; }
+    html { background: var(--bg); scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 400 15px/1.6 var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--link); text-decoration: none; }
+    a:hover { color: #b6d7ff; text-decoration: underline; text-underline-offset: 0.2em; }
+    h1, h2, h3 { margin: 0; }
+    p { margin: 0; }
+    code { font-family: var(--mono); font-size: 0.9em; }
+    pre {
+      margin: 0;
+      padding: 12px 14px;
+      overflow-x: auto;
+      background: #0a0e12;
+      border: 1px solid var(--hairline);
+      border-radius: 8px;
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #cdd8e4;
+    }
+    pre code { font-size: inherit; }
+
+    /* ---------- visual evidence block inside a finding ---------- */
+    .evidence-shots {
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+      padding: 18px 22px 24px;
+      border-top: 1px solid var(--border);
+    }
+    .evidence-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .evidence-head span { font-size: 11.5px; color: var(--faint); }
+    .shots {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+    }
+    .shots figure { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 9px; break-inside: avoid; }
+    /* the frame keeps a steady shape whatever the capture's aspect ratio */
+    .shots .shot {
+      position: relative;
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--bg);
+      cursor: zoom-in;
+      appearance: none;
+    }
+    .shots img { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .shots .shot:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+    .shots figcaption {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--muted);
+      text-wrap: pretty;
+    }
+    .shots figcaption b { display: block; color: #c3cedb; font-weight: 600; }
+    .shots figcaption .bad { color: var(--p1); }
+    .shot-open {
+      flex: none;
+      padding: 3px 10px;
+      border: 1px solid #263140;
+      border-radius: 999px;
+      background: var(--panel);
+      color: var(--link);
+      font: 500 11px/1.4 var(--sans);
+      cursor: pointer;
+    }
+    .shot-open:hover { background: #17232f; color: #cfe4ff; }
+    /* full-viewport overlay. Still a <dialog>, so Escape, the focus trap, the
+       inert background and the focus return come from the browser. */
+    #lightbox {
+      width: 100vw;
+      max-width: 100vw;
+      height: 100vh;
+      max-height: 100vh;
+      margin: 0;
+      padding: 26px 30px 30px;
+      display: none;
+      border: 0;
+      background: rgba(6, 8, 11, 0.93);
+      cursor: zoom-out;
+    }
+    #lightbox[open] { display: flex; flex-direction: column; gap: 16px; }
+    #lightbox::backdrop { background: rgba(6, 8, 11, 0.93); backdrop-filter: blur(4px); }
+    .lightbox-bar {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 20px;
+      cursor: auto;
+    }
+    .lightbox-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .lightbox-id { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.04em; color: var(--link); }
+    .lightbox-caption { font-size: 14px; line-height: 1.5; color: #dce5ee; text-wrap: pretty; }
+    .lightbox-caption b { margin-right: 0.5em; color: var(--bright); font-weight: 600; }
+    .lightbox-controls { display: flex; align-items: center; gap: 8px; flex: none; }
+    .lightbox-count { margin-right: 4px; font-family: var(--mono); font-size: 11.5px; color: var(--dim); }
+    .lightbox-nav {
+      width: 30px;
+      height: 30px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid #263140;
+      border-radius: 999px;
+      background: var(--surface);
+      color: #c3cedb;
+      font: 500 15px/1 var(--sans);
+      cursor: pointer;
+    }
+    .lightbox-close {
+      padding: 6px 13px;
+      border: 1px solid #263140;
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
+      font: 500 11.5px/1.4 var(--sans);
+      cursor: pointer;
+    }
+    .lightbox-nav:hover, .lightbox-close:hover { background: #17232f; color: var(--bright); }
+    .lightbox-nav[hidden] { display: none; }
+    .lightbox-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+    #lightbox img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg);
+    }
+
+    /* ---------- shell ---------- */
+    .shell {
+      max-width: 74rem;
+      margin-inline: auto;
+      min-height: 100vh;
+    }
+    .label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--dim);
+    }
+    .main { padding: 44px 40px 110px; min-width: 0; }
+
+    /* ---------- rail counts + nav ---------- */
+    .counts {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .count {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      padding: 14px 16px;
+      background: var(--surface);
+      border-top: 2px solid var(--border);
+      font-size: 12.5px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .count b { font-family: var(--mono); font-size: 26px; font-weight: 600; line-height: 1; }
+    .count.p0 { border-top-color: var(--p0); }
+    .count.p1 { border-top-color: var(--p1); }
+    .count.p2 { border-top-color: var(--p2); }
+    .count.p3 { border-top-color: var(--p3); }
+    .count.p0 b { color: var(--p0); }
+    .count.p1 b { color: var(--p1); }
+    .count.p2 b { color: var(--p2); }
+    .count.p3 b { color: var(--p3); }
+    /* nav and the status filter ride together in one sticky toolbar, so the
+       filter stays reachable however long the health summary runs */
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      margin-bottom: 8px;
+      padding: 10px 0;
+      background: var(--bg);
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 14px 10px;
+      margin-bottom: -1px;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: none;
+      color: var(--dim);
+      font: 500 13px/1.4 var(--sans);
+      cursor: pointer;
+    }
+    .tab:hover { color: var(--bright); }
+    .tab:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+    .tab b { font-family: var(--mono); font-size: 11px; font-weight: 500; color: #4b5867; }
+    .tab[aria-selected="true"] { border-bottom-color: var(--link); color: var(--bright); }
+    .tab[aria-selected="true"] b { color: var(--link); }
+    .ghost-btn {
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
+      font: 500 11.5px/1.4 var(--sans);
+      cursor: pointer;
+    }
+    .ghost-btn:hover { background: var(--surface-raised); color: var(--bright); }
+    .eyebrow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 16px; }
+    .nav-note { font-size: 11.5px; color: var(--faint); }
+
+    /* ---------- header ---------- */
+    header.report {
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+      padding-bottom: 30px;
+    }
+    h1 { margin-top: -14px; font-size: 42px; font-weight: 600; letter-spacing: -0.035em; line-height: 1.05; color: var(--bright); }
+    .facts {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1px;
+      background: var(--border);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .fact { display: flex; flex-direction: column; gap: 5px; padding: 14px 16px; background: var(--surface); }
+    .fact span { font-family: var(--mono); font-size: 13.5px; color: var(--text); }
+    .health {
+      display: grid;
+      grid-template-columns: 3px minmax(0, 1fr);
+      gap: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .health::before { content: ""; background: var(--verified); }
+    .health > div { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px 16px 0; }
+    .health p { max-width: 72ch; font-size: 15px; color: #dce5ee; text-wrap: pretty; }
+
+    /* ---------- sections ---------- */
+    section[id] { margin-top: 52px; scroll-margin-top: 116px; }
+    h2 {
+      margin-bottom: 14px;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--dim);
+    }
+    .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+    .section-head h2 { margin-bottom: 0; }
+    .section-head span { font-size: 12.5px; color: var(--faint); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    /* ---------- findings index ---------- */
+    .index { margin-top: 14px; }
+    .index-row {
+      display: grid;
+      grid-template-columns: 4.75rem 3.5rem minmax(6rem, 1.8fr) minmax(0, 1fr) 6.5rem;
+      gap: 12px;
+      align-items: center;
+      padding: 11px 18px;
+      border-bottom: 1px solid var(--hairline);
+      color: inherit;
+    }
+    .index-row:last-child { border-bottom: 0; }
+    a.index-row:hover { background: var(--surface-raised); text-decoration: none; }
+    .index-head {
+      padding-block: 10px;
+      background: var(--surface-raised);
+      border-bottom: 1px solid var(--border);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--dim);
+    }
+    .index-id { font-family: var(--mono); font-size: 12.5px; color: var(--link); }
+    .index-prio { font-family: var(--mono); font-size: 11.5px; font-weight: 600; }
+    .index-prio.p0 { color: var(--p0); }
+    .index-prio.p1 { color: var(--p1); }
+    .index-prio.p2 { color: var(--p2); }
+    .index-prio.p3 { color: var(--p3); }
+    .index-title { font-size: 13.5px; color: var(--text); }
+    .index-path { font-family: var(--mono); font-size: 11.5px; color: var(--dim); }
+    .index-title, .index-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* ---------- status ---------- */
+    .status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    .status::before {
+      content: "";
+      flex: none;
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--link);
+    }
+    [data-status="Addressed"] .status::before { background: var(--p2); }
+    [data-status="Verified"] .status::before { background: var(--verified); }
+    [data-status="Dismissed"] .status::before { background: var(--faint); }
+    .finding .status {
+      padding: 2px 9px 2px 7px;
+      border: 1px solid #263140;
+      border-radius: 999px;
+      font-size: 11.5px;
+      color: #c3cedb;
+    }
+
+    /* ---------- findings ---------- */
+    .findings { display: flex; flex-direction: column; gap: 16px; }
+    .finding {
+      display: grid;
+      grid-template-columns: 3px minmax(0, 1fr);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      scroll-margin-top: 116px;
+    }
+    .finding::before { content: ""; }
+    .finding.priority-p0::before { background: var(--p0); }
+    .finding.priority-p1::before { background: var(--p1); }
+    .finding.priority-p2::before { background: var(--p2); }
+    .finding.priority-p3::before { background: var(--p3); }
+    .finding > div { min-width: 0; }
+    .finding-head { display: flex; flex-direction: column; gap: 10px; padding: 18px 22px 20px; }
+    .finding-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .finding-id { font-family: var(--mono); font-size: 12.5px; font-weight: 500; color: var(--dim); }
+    .badge {
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--bg);
+    }
+    .badge.p0 { background: var(--p0); }
+    .badge.p1 { background: var(--p1); }
+    .badge.p2 { background: var(--p2); }
+    .badge.p3 { background: var(--p3); }
+    .finding h3 { max-width: 60ch; font-size: 19px; font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; color: var(--bright); text-wrap: pretty; }
+    .path { font-family: var(--mono); font-size: 12px; color: var(--link); overflow-wrap: anywhere; }
+    .impact { max-width: 78ch; font-size: 14.5px; color: var(--muted); text-wrap: pretty; }
+    .finding-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--border); }
+    .col { display: flex; flex-direction: column; gap: 18px; padding: 18px 22px 22px; }
+    .col.diagnosis { border-right: 1px solid var(--border); }
+    .col.remediation { background: var(--panel); }
+    .block { display: flex; flex-direction: column; gap: 5px; }
+    .block h4 { margin: 0; font-size: 12px; font-weight: 600; color: #c3cedb; }
+    .block p, .block ul { font-size: 14px; color: var(--muted); text-wrap: pretty; }
+    .block ul { margin: 0; padding-left: 1.15rem; }
+    .block.fix h4 { color: var(--fix); }
+    .block.fix p { color: #dce5ee; }
+    .block.validation h4 { color: var(--verified); }
+
+    .finding-detail { min-width: 0; }
+    .finding-toggle {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 11px 22px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      list-style: none;
+      user-select: none;
+    }
+    .finding-toggle::-webkit-details-marker { display: none; }
+    .finding-toggle:hover { background: var(--surface-raised); color: var(--bright); }
+    .finding-toggle::before {
+      content: "";
+      flex: none;
+      width: 6px;
+      height: 6px;
+      margin-bottom: 2px;
+      border-right: 1.5px solid currentColor;
+      border-bottom: 1.5px solid currentColor;
+      transform: rotate(-45deg);
+      transition: transform 0.15s ease;
+    }
+    .finding-detail[open] > .finding-toggle::before { transform: rotate(45deg); margin: 0 0 0 1px; }
+    .toggle-hint { margin-left: auto; font-weight: 400; font-size: 11.5px; color: var(--faint); }
+
+    /* ---------- resolved / coverage / changelog ---------- */
+    .summary-line { padding: 16px 22px; border-bottom: 1px solid var(--border); font-size: 15px; font-weight: 600; color: #f2f6fa; }
+    .stack { display: flex; flex-direction: column; gap: 8px; padding: 18px 22px; }
+    .stack strong { font-size: 15px; color: #f2f6fa; }
+    .stack p { max-width: 78ch; font-size: 14px; color: var(--muted); text-wrap: pretty; }
+    .coverage-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--border); }
+    .coverage-grid > div { display: flex; flex-direction: column; gap: 7px; padding: 16px 22px 20px; background: var(--surface); }
+    .coverage-grid p { font-size: 14px; color: var(--muted); text-wrap: pretty; }
+    .history { margin: 0; padding: 6px 22px; list-style: none; }
+    .history li {
+      display: grid;
+      grid-template-columns: 7.5rem minmax(0, 1fr);
+      gap: 20px;
+      padding: 15px 0;
+      border-bottom: 1px solid var(--hairline);
+      font-size: 14px;
+      color: #dce5ee;
+      text-wrap: pretty;
+    }
+    .history li:last-child { border-bottom: 0; }
+    .history time { font-family: var(--mono); font-size: 12.5px; color: var(--dim); }
+
+    /* ---------- status filter ---------- */
+    /* .finding is display:grid, so hiding needs to beat it */
+    [hidden] { display: none !important; }
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 14px 0 2px;
+    }
+    .filters-label {
+      margin-right: 3px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--dim);
+    }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 12px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
+      font: 500 12px/1.4 var(--sans);
+      cursor: pointer;
+    }
+    /* the dot repeats the status colour used on rows and cards */
+    .chip::before {
+      content: "";
+      flex: none;
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--dim);
+    }
+    .chip[data-dot="Open"]::before { background: var(--link); }
+    .chip[data-dot="Addressed"]::before { background: var(--p2); }
+    .chip[data-dot="Verified"]::before { background: var(--verified); }
+    .chip[data-dot="Dismissed"]::before { background: var(--faint); }
+    .chip[data-dot="awaiting"]::before { background: var(--p1); }
+    .chip[data-dot="closed"]::before { background: var(--verified); }
+    .chip b { font-family: var(--mono); font-size: 11px; font-weight: 500; opacity: 0.7; }
+    .chip:hover { border-color: #35566f; color: var(--bright); }
+    .chip:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+    .chip[aria-pressed="true"] { background: #17232f; border-color: #35566f; color: #cfe4ff; }
+    .empty { padding: 22px 18px; font-size: 13.5px; color: var(--dim); }
+    .tabpane[hidden] { display: none !important; }
+
+    /* verifier signatures: one badge in the finding head, detail in the panel */
+    .verif {
+      padding: 2px 9px;
+      border: 1px solid #263140;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--dim);
+    }
+    .verif.closed { border-color: #2c5148; color: var(--verified); }
+    .verif.awaiting { border-color: #5a4626; color: var(--p2); }
+    .block.verification h4 { color: var(--dim); }
+    .block.verification ul { margin: 0; padding-left: 1.15rem; font-size: 13.5px; color: var(--muted); }
+    .block.verification li + li { margin-top: 6px; }
+    .block.verification b { color: #c3cedb; font-weight: 600; }
+
+    /* generated markdown lands directly inside .block, .impact and the
+       coverage cells; these keep its paragraphs and lists spaced */
+    .impact p + p { margin-top: 6px; }
+    .block ol { margin: 0; padding-left: 1.15rem; font-size: 14px; color: var(--muted); text-wrap: pretty; }
+    .coverage-grid ul, .coverage-grid ol { margin: 0; padding-left: 1.15rem; font-size: 14px; color: var(--muted); }
+
+    /* on a phone the toolbar would pin a quarter of the screen; let it scroll */
+    @media (max-width: 40rem) {
+      .toolbar { position: static; }
+      section[id], .finding { scroll-margin-top: 12px; }
+    }
+
+    @media (max-width: 68rem) {
+      .main { padding: 32px 24px 80px; }
+      .facts, .counts, .coverage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .index-row { grid-template-columns: 4.75rem 3.5rem minmax(6rem, 1fr) 6.5rem; }
+      .index-row .index-path { display: none; }
+      .finding-body { grid-template-columns: 1fr; }
+      .history li { grid-template-columns: 1fr; gap: 4px; }
+      .col.diagnosis { border-right: 0; border-bottom: 1px solid var(--border); }
+    }
+
+    @media print {
+      :root {
+        color-scheme: light;
+        --bg: #fff; --surface: #fff; --surface-raised: #fff; --panel: #fafafa;
+        --border: #c9c9c9; --hairline: #e2e2e2;
+        --text: #111; --bright: #000; --muted: #333; --dim: #555; --faint: #666; --link: #0645ad;
+      }
+      pre { background: #f6f6f6; color: #111; }
+      .shell { max-width: none; }
+      .toolbar, .finding-toggle, .ghost-btn, .shot-open { display: none; }
+      /* every pane and every filtered-out finding belongs in the printed record */
+      .tabpane[hidden] { display: block !important; }
+      /* a filtered-out finding still belongs in the printed record */
+      .finding[hidden], .index-row[hidden] { display: grid !important; }
+      .main { padding: 0; }
+      .finding, .card { break-inside: avoid; }
+      .shots img { background: #fff; max-height: 8cm; object-fit: contain; }
+      dialog { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <main class="main">
+      <header class="report">
+        <div class="eyebrow">
+          <span class="label">Bug report</span>
+          <span class="nav-note">Findings updated: 2026-12-01</span>
+        </div>
+        <h1>PokePrints Organizer bug report</h1>
+
+        <div class="counts" aria-label="Active findings by priority">
+          <div class="count p0"><b>1</b><span>P0 · Critical</span></div>
+          <div class="count p1"><b>0</b><span>P1 · High</span></div>
+          <div class="count p2"><b>0</b><span>P2 · Medium</span></div>
+          <div class="count p3"><b>0</b><span>P3 · Low</span></div>
+        </div>
+
+        <div class="facts">
+          <div class="fact"><div class="label">Last audit pass</div><span>None yet</span></div>
+          <div class="fact"><div class="label">Last audited</div><span>Not audited</span></div>
+          <div class="fact"><div class="label">Audit commit</div><span>None</span></div>
+          <div class="fact"><div class="label">Audit confidence</div><span>Not assessed</span></div>
+        </div>
+
+        <section class="health" aria-labelledby="health-title">
+          <div>
+            <div class="label" id="health-title">Health at last audit</div>
+            <p>No audit performed yet.</p>
+          </div>
+        </section>
+      </header>
+
+      <div class="toolbar">
+        <!-- TABS: one pane visible at a time. Each button's data-tab matches a
+             .tabpane id. Printing shows every pane. -->
+        <nav class="nav" role="tablist" aria-label="Report sections">
+          <button type="button" class="tab" role="tab" data-tab="index" aria-selected="true" aria-controls="index">Findings index <b>1</b></button>
+          <button type="button" class="tab" role="tab" data-tab="findings" aria-selected="false" aria-controls="findings">Findings in detail <b>1</b></button>
+          <button type="button" class="tab" role="tab" data-tab="coverage" aria-selected="false" aria-controls="coverage">Pass coverage</button>
+          <button type="button" class="tab" role="tab" data-tab="changelog" aria-selected="false" aria-controls="changelog">Audit changelog <b>0</b></button>
+        </nav>
+
+        <!-- FILTERS: one exclusive set, shown on the two findings tabs. Each
+             button carries data-filter, either "all", "status:<Status>" or
+             "bucket:<awaiting|closed>". The script hides non-matching index
+             rows and finding cards together. -->
+        <div class="filters" role="group" aria-label="Filter findings">
+          <span class="filters-label">Filter by status</span>
+          <button type="button" class="chip" data-filter="all" data-dot="" aria-pressed="true">All <b>1</b></button><button type="button" class="chip" data-filter="status:Open" data-dot="Open" aria-pressed="false">Open <b>1</b></button>
+        </div>
+      </div>
+
+      <section id="index" class="tabpane" role="tabpanel" aria-labelledby="index-title">
+        <div class="section-head">
+          <h2 id="index-title">Findings index</h2>
+          <span data-shown-count>1 findings · all statuses · priority · newest ID first</span>
+        </div>
+        <div class="card index">
+          <div class="index-row index-head">
+            <span>ID</span><span>Priority</span><span>Finding</span><span>Location</span><span>Status</span>
+          </div>
+          <!-- Generated by priority, then descending numeric bug ID. -->
+          <a class="index-row" href="#BUG-001" data-status="Open" data-bucket="active"><span class="index-id">BUG-001</span><span class="index-prio p0">P0</span><span class="index-title">Cleanup can overwrite a printable part</span><span class="index-path">scripts/humanize_sorted_names.sh:362</span><span class="status">Open</span></a>
+          <p class="empty" hidden>No finding matches this filter.</p>
+        </div>
+      </section>
+
+      <section id="findings" class="tabpane" role="tabpanel" aria-labelledby="findings-title" hidden>
+        <div class="section-head">
+          <h2 id="findings-title">Findings in detail</h2>
+          <button class="ghost-btn" type="button" data-expand-all data-state="closed">Expand all</button>
+        </div>
+        <p class="empty" hidden>No finding matches this filter.</p>
+        <div class="findings">
+          <!-- Generated by descending numeric bug ID. -->
+          <article class="finding priority-p0" id="BUG-001" data-status="Open" data-bucket="active"><div><div class="finding-head"><div class="finding-meta"><span class="finding-id">BUG-001</span><span class="badge p0">P0 · Critical</span><span class="status">Open</span></div><h3>Cleanup can overwrite a printable part</h3><div class="path">scripts/humanize_sorted_names.sh:362</div><div class="impact"><p>Two parts with different contents can end up as one file after a successful cleanup.</p></div></div><details class="finding-detail"><summary class="finding-toggle">Diagnosis and remediation<span class="toggle-hint">Evidence · fix · validation</span></summary><div class="finding-body"><div class="col diagnosis"><div class="label">Diagnosis</div><div class="block"><h4>Evidence</h4><p>In a Statue project, <code>statue_left_arm.stl</code> and <code>left-arm.stl</code> both became <code>Left Arm.stl</code>. Apply reported two renames. Only the second file&#x27;s bytes survived.</p></div><div class="block"><h4>Why it matters</h4><p>Move mode makes the sorted tree the only copy of the project.</p></div></div><div class="col remediation"><div class="label">Remediation</div><div class="block fix"><h4>Fix</h4><p>Reserve every destination while planning. At apply time, stop before replacing any occupied destination other than the same source entry.</p></div><div class="block validation"><h4>Validation</h4><p>Run dry-run and apply on the two-part fixture. Require two distinct destinations and verify both original file hashes after cleanup.</p></div></div></div></details></div></article>
+        </div>
+      </section>
+
+      <section id="coverage" class="tabpane" role="tabpanel" aria-labelledby="coverage-title" hidden>
+        <h2 id="coverage-title">Latest pass coverage</h2>
+        <div class="card">
+          <div class="summary-line">No audit performed yet.</div>
+          <div class="coverage-grid">
+            <div><div class="label">Areas reviewed</div><p>None yet.</p></div>
+            <div><div class="label">Checks and outcomes</div><p>No audit checks recorded.</p></div>
+            <div><div class="label">Remaining</div><p>Entire project. No audit performed yet.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="changelog" class="tabpane" role="tabpanel" aria-labelledby="changelog-title" hidden>
+        <h2 id="changelog-title">Audit changelog</h2>
+        <div class="card">
+          <!-- CHANGELOG ENTRY: one <li> per pass, newest first.
+               <li><time>2026-06-18</time><span>Added BUG-010 and expanded coverage.</span></li> -->
+          <ol class="history"></ol>
+        </div>
+      </section>
+    </main>
+  </div>
+  <!-- click-to-enlarge target for the .shots frames; the script below fills it.
+       Every frame in the report is one gallery: the bar carries the finding ID,
+       the frame's own caption and a position counter, and the arrows step
+       through them. Leave it in place even on a pass with no screenshots. -->
+  <dialog id="lightbox" aria-label="Screenshot at full size">
+    <div class="lightbox-bar">
+      <div class="lightbox-meta">
+        <span class="lightbox-id"></span>
+        <span class="lightbox-caption"></span>
+      </div>
+      <div class="lightbox-controls">
+        <span class="lightbox-count"></span>
+        <button type="button" class="lightbox-nav" data-step="-1" aria-label="Previous screenshot">&#8249;</button>
+        <button type="button" class="lightbox-nav" data-step="1" aria-label="Next screenshot">&#8250;</button>
+        <button type="button" class="lightbox-close" data-close>Close · Esc</button>
+      </div>
+    </div>
+    <div class="lightbox-stage"><img alt=""></div>
+  </dialog>
+  <script>
+    (function () {
+      var details = [].slice.call(document.querySelectorAll('.finding-detail'));
+      var btn = document.querySelector('[data-expand-all]');
+
+      function sync() {
+        if (!btn) return;
+        var allOpen = details.length > 0 && details.every(function (d) { return d.open; });
+        btn.textContent = allOpen ? 'Collapse all' : 'Expand all';
+        btn.setAttribute('data-state', allOpen ? 'open' : 'closed');
+      }
+      if (btn) {
+        btn.addEventListener('click', function () {
+          var expand = btn.getAttribute('data-state') !== 'open';
+          details.forEach(function (d) { d.open = expand; });
+          sync();
+        });
+      }
+      details.forEach(function (d) { d.addEventListener('toggle', sync); });
+      sync();
+
+      // tabs: one pane at a time. The filter bar belongs to the two findings tabs.
+      var tabs = [].slice.call(document.querySelectorAll('.tab[data-tab]'));
+      var panes = [].slice.call(document.querySelectorAll('.tabpane'));
+      var filterBar = document.querySelector('.filters');
+
+      function showTab(key) {
+        panes.forEach(function (p) { p.hidden = p.id !== key; });
+        tabs.forEach(function (t) {
+          t.setAttribute('aria-selected', t.getAttribute('data-tab') === key ? 'true' : 'false');
+        });
+        if (filterBar) filterBar.hidden = !(key === 'index' || key === 'findings');
+      }
+      tabs.forEach(function (t) {
+        t.addEventListener('click', function () { showTab(t.getAttribute('data-tab')); });
+        t.addEventListener('keydown', function (e) {
+          var i = tabs.indexOf(t);
+          var next = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : -1;
+          if (next < 0) return;
+          e.preventDefault();
+          var target = tabs[(next + tabs.length) % tabs.length];
+          target.focus();
+          showTab(target.getAttribute('data-tab'));
+        });
+      });
+
+      // status filter: one exclusive set, driving index rows and cards together
+      var chips = [].slice.call(document.querySelectorAll('.chip[data-filter]'));
+      var rows = [].slice.call(document.querySelectorAll('.index-row[data-status]'));
+      var cards = [].slice.call(document.querySelectorAll('.finding[data-status]'));
+      var emptyNotes = [].slice.call(document.querySelectorAll('.empty'));
+      var shownCount = document.querySelector('[data-shown-count]');
+      var totalFindings = cards.length;
+
+      function matches(el, kind, value) {
+        if (!kind) return true;
+        if (kind === 'status') return el.getAttribute('data-status') === value;
+        return el.getAttribute('data-bucket') === value;
+      }
+
+      function applyFilter(filter) {
+        var parts = filter === 'all' ? [null, null] : filter.split(':');
+        var shown = 0;
+        cards.forEach(function (el) {
+          var ok = matches(el, parts[0], parts[1]);
+          el.hidden = !ok;
+          if (ok) shown++;
+        });
+        rows.forEach(function (el) { el.hidden = !matches(el, parts[0], parts[1]); });
+        chips.forEach(function (c) {
+          c.setAttribute('aria-pressed', c.getAttribute('data-filter') === filter ? 'true' : 'false');
+        });
+        emptyNotes.forEach(function (n) { n.hidden = shown > 0; });
+        if (shownCount) {
+          var label = filter === 'all' ? 'all statuses'
+            : filter.slice(filter.indexOf(':') + 1);
+          shownCount.textContent = shown + ' of ' + totalFindings
+            + ' findings · ' + label + ' · open work first';
+        }
+      }
+
+      chips.forEach(function (c) {
+        c.addEventListener('click', function () {
+          applyFilter(c.getAttribute('data-filter'));
+        });
+      });
+
+      // an index row, or a link from outside, jumps to the finding itself:
+      // switch to the findings tab, clear a filter that would hide it, expand it
+      function openTarget() {
+        var id = location.hash ? location.hash.slice(1) : '';
+        var el = id ? document.getElementById(id) : null;
+        if (!el) return;
+        if (el.classList.contains('finding')) {
+          showTab('findings');
+          if (el.hidden) applyFilter('all');
+          el.scrollIntoView();
+          var d = el.querySelector('.finding-detail');
+          if (d) { d.open = true; sync(); }
+        } else if (el.classList.contains('tabpane')) {
+          showTab(id);
+        }
+      }
+      openTarget();
+      window.addEventListener('hashchange', openTarget);
+
+      window.addEventListener('beforeprint', function () {
+        details.forEach(function (d) { d.open = true; });
+      });
+
+      // click a screenshot frame to see it at full size. Every .shot in the report
+      // is one gallery, so a reader can step between before/after frames without
+      // closing. <dialog> supplies Escape, the focus trap and the focus return.
+      var lightbox = document.getElementById('lightbox');
+      var allShots = [].slice.call(document.querySelectorAll('.shots .shot'));
+      var shots = allShots;
+      // the gallery walks only what the current filter leaves visible
+      function visibleShots() {
+        return allShots.filter(function (s) {
+          var card = s.closest('.finding');
+          return !card || !card.hidden;
+        });
+      }
+      if (lightbox && lightbox.showModal && allShots.length) {
+        var lbImg = lightbox.querySelector('img');
+        var lbId = lightbox.querySelector('.lightbox-id');
+        var lbCaption = lightbox.querySelector('.lightbox-caption');
+        var lbCount = lightbox.querySelector('.lightbox-count');
+        var navs = [].slice.call(lightbox.querySelectorAll('.lightbox-nav'));
+        var at = 0;
+
+        function show(i) {
+          at = ((i % shots.length) + shots.length) % shots.length;
+          var shot = shots[at];
+          var img = shot.querySelector('img');
+          var caption = shot.parentNode.querySelector('figcaption > span');
+          var finding = shot.closest('.finding');
+          lbImg.src = img.currentSrc || img.src;
+          lbImg.alt = img.alt;
+          lbId.textContent = finding ? finding.id : '';
+          lbCaption.innerHTML = caption ? caption.innerHTML : '';
+          lbCount.textContent = shots.length > 1 ? (at + 1) + ' / ' + shots.length : '';
+          navs.forEach(function (b) { b.hidden = shots.length < 2; });
+        }
+
+        document.addEventListener('click', function (e) {
+          // the frame itself and its Enlarge button both open the gallery
+          var hit = e.target.closest && e.target.closest('.shots .shot, .shot-open');
+          if (hit) {
+            var fig = hit.closest('figure');
+            var shot = fig && fig.querySelector('.shot');
+            if (shot) {
+              shots = visibleShots();
+              show(shots.indexOf(shot));
+              lightbox.showModal();
+              return;
+            }
+          }
+          if (!lightbox.open) return;
+          var nav = e.target.closest('.lightbox-nav');
+          if (nav) show(at + Number(nav.getAttribute('data-step')));
+          else if (e.target.closest('[data-close]')) lightbox.close();
+          else if (e.target === lightbox || e.target.closest('.lightbox-stage')) lightbox.close();
+        });
+
+        lightbox.addEventListener('keydown', function (e) {
+          if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+          e.preventDefault();
+          show(at + (e.key === 'ArrowRight' ? 1 : -1));
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
