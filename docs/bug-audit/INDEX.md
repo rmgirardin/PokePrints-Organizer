@@ -21,13 +21,13 @@ Entire project. No audit performed yet.
 
 ## Active findings
 
-- BUG-001 [P0 · Open] Cleanup can overwrite a printable part — Two parts with different contents can end up as one file after a successful cleanup. — `scripts/humanize_sorted_names.sh`
+- BUG-001 [P0 · Open] Cleanup can overwrite a printable part — Two parts with different contents can end up as one file after a successful cleanup. — `scripts/humanize_sorted_names.sh`, `scripts/humanize_sorted_names.sh`
 - BUG-002 [P0 · Open] A gallery rebuild can delete the model library — A parent folder selected as gallery output loses the sorted library and unrelated files during replacement. — `scripts/build_project_photo_directory.sh`
 - BUG-003 [P1 · Open] Sorting can move unrelated folders from the input tree — A run in a mixed folder can move unrelated data, including Git metadata, into `_Unmapped`. — `scripts/sort_pokemon_models.sh`
-- BUG-004 [P1 · Open] Sorting can select its own output as an input project — A second import can try to move an existing sorted library into itself. — `scripts/sort_pokemon_models.sh`
-- BUG-005 [P1 · Open] A linked project loses its photo and file count in the gallery — A multi-Pokémon project appears empty when viewed under a species that links to it. — `scripts/build_project_photo_directory.sh`
+- BUG-004 [P1 · Open] Sorting can select its own output as an input project — A second import can try to move an existing sorted library into itself. — `scripts/sort_pokemon_models.sh`, `scripts/run_pokemon_pipeline.sh`
+- BUG-005 [P1 · Open] A linked project loses its photo and file count in the gallery — A multi-Pokémon project appears empty when viewed under a species that links to it. — `scripts/build_project_photo_directory.sh`, `scripts/build_project_photo_directory.sh`, `scripts/build_project_photo_directory.sh`
 - BUG-006 [P1 · Open] Flattening a project removes the target of its shortcuts — A project named after its species can lose its secondary Pokémon shortcut during cleanup. — `scripts/humanize_sorted_names.sh`
-- BUG-007 [P2 · Open] Different projects can display the same gallery photo — Two gallery cards can show one project's preview even though each source project has its own image. — `scripts/build_project_photo_directory.sh`
+- BUG-007 [P2 · Open] Different projects can display the same gallery photo — Two gallery cards can show one project's preview even though each source project has its own image. — `scripts/build_project_photo_directory.sh`, `scripts/build_project_photo_directory.sh`
 
 ## Awaiting countersign
 
