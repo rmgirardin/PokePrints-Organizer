@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-01
-Active findings: 9 (P0 2 · P1 4 · P2 2 · P3 1) · Awaiting countersign: 0 · Closed: 0
+Active findings: 10 (P0 2 · P1 5 · P2 2 · P3 1) · Awaiting countersign: 0 · Closed: 0
 
 ## Remaining areas from latest audit
 
@@ -27,6 +27,7 @@ Entire project. No audit performed yet.
 - BUG-004 [P1 · Open] Sorting can select its own output as an input project — A second import can try to move an existing sorted library into itself. — `scripts/sort_pokemon_models.sh`
 - BUG-005 [P1 · Open] A linked project loses its photo and file count in the gallery — A multi-Pokémon project appears empty when viewed under a species that links to it. — `scripts/build_project_photo_directory.sh`
 - BUG-006 [P1 · Open] Flattening a project removes the target of its shortcuts — A project named after its species can lose its secondary Pokémon shortcut during cleanup. — `scripts/humanize_sorted_names.sh`
+- BUG-010 [P1 · Open] Retrying an interrupted move can leave a project without its shortcuts — A failed shortcut operation can leave a moved project with no usable record of what the organizer still needs to do. — `scripts/sort_pokemon_models.sh`
 - BUG-007 [P2 · Open] Different projects can display the same gallery photo — Two gallery cards can show one project's preview even though each source project has its own image. — `scripts/build_project_photo_directory.sh`
 - BUG-008 [P2 · Open] Recognized species spellings with accents or gender symbols land in Unmapped — Projects named `Flabébé` and `Nidoran♀` are missed even though their species are in the local catalog. — `scripts/sort_pokemon_models.sh`
 - BUG-009 [P3 · Open] Running either cleanup preview creates a reports folder — A dry-run changes the tree even when there are no projects to rename. — `scripts/normalize_sorted_names.sh`, `scripts/humanize_sorted_names.sh`
