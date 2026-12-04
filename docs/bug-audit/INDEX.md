@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-04
-Active findings: 26 (P0 3 · P1 6 · P2 15 · P3 2) · Awaiting countersign: 0 · Closed: 0
+Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 2 · Closed: 0
 
 ## Remaining areas from latest audit
 
@@ -44,15 +44,14 @@ Entire project. No audit performed yet.
 - BUG-022 [P2 · Open] Finder lookups can stall cleanup even in symlink mode — Sorting can stall while Finder creates an alias after a move. Cleanup and gallery scans can also wait on Finder while inspecting ordinary files. — `scripts/normalize_sorted_names.sh`, `scripts/sort_pokemon_models.sh`, `scripts/build_project_photo_directory.sh`, `scripts/build_project_photo_directory.sh`
 - BUG-023 [P2 · Open] An empty later import erases the record of the previous batch — The only record linking an original month folder to a renamed project can disappear on the next run. — `scripts/sort_pokemon_models.sh`, `scripts/normalize_sorted_names.sh`, `scripts/humanize_sorted_names.sh`
 - BUG-024 [P2 · Open] A capitalization-only project rename fails on a standard Mac volume — A change in capitalization can stop cleanup and remove a working shortcut to the project. — `scripts/normalize_sorted_names.sh`
-- BUG-026 [P2 · Open] Existing archive projects are missing from their Pokémon groups — Nine existing projects appeared under Unassigned. Searching the local catalog for Suicune did not return either Suicine model. — `catalog/library.py`
 - BUG-009 [P3 · Open] Running either cleanup preview creates a reports folder — A dry-run changes the tree even when there are no projects to rename. — `scripts/normalize_sorted_names.sh`, `scripts/humanize_sorted_names.sh`
-- BUG-025 [P3 · Open] Rescanning a removed photo leaves its thumbnail on the Mac — A project photo removed during a successful rescan can leave a smaller local copy after the catalog releases the full-size photo. — `catalog/library.py`, `catalog/app.py`
 
 ## Awaiting countersign
 
 Verified, but not yet signed by 2 distinct verifiers.
 
-(none)
+- BUG-026 [P2 · Verified · 1/2 codex] Existing archive projects are missing from their Pokémon groups — Nine existing projects appeared under Unassigned. Searching the local catalog for Suicune did not return either Suicine model. — `catalog/library.py`
+- BUG-025 [P3 · Verified · 1/2 codex] Rescanning a removed photo leaves its thumbnail on the Mac — A project photo removed during a successful rescan can leave a smaller local copy after the catalog releases the full-size photo. — `catalog/library.py`, `catalog/app.py`
 
 ## Closed
 
