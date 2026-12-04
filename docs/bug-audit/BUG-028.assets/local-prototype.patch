@@ -1,0 +1,109 @@
+--- a/catalog/app.py
++++ b/catalog/app.py
+@@ -114,10 +114,13 @@
+         self.headers_for(status, mime, len(payload), "no-store")
+         self.wfile.write(payload)
+
+-    def headers_for(self, status, mime, size, cache_policy):
++    def headers_for(self, status, mime, size, cache_policy, etag=None):
+         self.send_response(status)
+         self.send_header("Content-Type", mime)
+-        self.send_header("Content-Length", str(size))
++        if size is not None:
++            self.send_header("Content-Length", str(size))
++        if etag:
++            self.send_header("ETag", etag)
+         self.send_header("Cache-Control", cache_policy)
+         self.send_header("X-Content-Type-Options", "nosniff")
+         self.send_header("X-Frame-Options", "DENY")
+@@ -125,7 +128,14 @@
+
+     def send_file(self, path, mime, policy):
+         with path.open("rb") as source:
+-            self.headers_for(200, mime, os.fstat(source.fileno()).st_size, policy)
++            st = os.fstat(source.fileno())
++            etag = None
++            if policy == "no-cache":
++                etag = f'W/"{st.st_ino:x}-{st.st_mtime_ns:x}-{st.st_size:x}"'
++                validators = self.headers.get("If-None-Match", "").split(",")
++                if any(v.strip() in (etag, etag[2:], "*") for v in validators):
++                    return self.headers_for(304, mime, None, policy, etag)
++            self.headers_for(200, mime, st.st_size, policy, etag)
+             shutil.copyfileobj(source, self.wfile)
+
+     def dispatch(self, post):
+@@ -198,7 +208,9 @@
+                 return self.send_file(
+                     self.server.home / "assets" / key,
+                     mime,
+-                    "private, max-age=31536000, immutable",
++                    "no-store"
++                    if ext == "stl"
++                    else "private, max-age=31536000, immutable",
+                 )
+         with closing(
+             sqlite3.connect(self.server.home / "catalog.sqlite3", timeout=10)
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -7,7 +7,7 @@
+ import tempfile
+ import threading
+ import unittest
+-from contextlib import closing
++from contextlib import closing, contextmanager
+ from http.client import HTTPConnection
+ from pathlib import Path
+ from unittest.mock import patch
+@@ -36,6 +36,52 @@
+
+     def scan(self):
+         return library.scan(self.home, self.source, "monthly")
++
++    @contextmanager
++    def serve(self):
++        with app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler) as server:
++            server.home = self.home
++            thread = threading.Thread(
++                target=server.serve_forever, kwargs={"poll_interval": 0.01}
++            )
++            thread.start()
++            try:
++                yield server.server_port
++            finally:
++                server.shutdown()
++                thread.join()
++
++    def test_static_revalidation_and_model_cache_policy(self):
++        self.scan()
++        files = json.loads(self.rows()[0]["files"])
++        script = self.base / "test.js"
++        script.write_text("one")
++        with (
++            patch.dict(app.STATIC, {"/test.js": (str(script), "text/javascript")}),
++            self.serve() as port,
++            closing(HTTPConnection("127.0.0.1", port)) as client,
++        ):
++
++            def get(path, headers=None):
++                client.request("GET", path, headers=headers or {})
++                response = client.getresponse()
++                return response.status, response.headers, response.read()
++
++            _, headers, content = get("/test.js")
++            self.assertEqual(content, b"one")
++            conditional = {"If-None-Match": headers["ETag"]}
++            status, headers, content = get("/test.js", conditional)
++            self.assertEqual((status, content), (304, b""))
++            self.assertIsNone(headers.get("Content-Length"))
++            script.write_text("updated")
++            self.assertEqual(get("/test.js", conditional)[2], b"updated")
++            for file in files:
++                ext = Path(file["path"]).suffix[1:].lower()
++                _, headers, _ = get("/assets/" + file["asset"] + "/" + ext)
++                self.assertIn(
++                    "no-store" if ext == "stl" else "immutable",
++                    headers["Cache-Control"],
++                )
+
+     def test_browse_index_reads_only_local_labels_and_groups_each_project_once(self):
+         (self.source / "January 2026" / "Unknown").mkdir()
