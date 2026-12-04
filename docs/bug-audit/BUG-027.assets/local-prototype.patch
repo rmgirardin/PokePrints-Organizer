@@ -67,5 +67,5 @@
 +                    app.browse(db, spelling, "")["projects"][0]["tags"], tags
 +                )
 
-     def test_rescan_reuses_assets_and_retains_corrections(self):
-         self.scan()
+     def test_cached_species_refresh_with_source_disconnected(self):
+         project = self.source / "January 2026" / "Suicine"
