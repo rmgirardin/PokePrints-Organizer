@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-04
-Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 0 · Closed: 7
+Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 0 · Closed: 8
 
 ## Remaining areas from latest audit
 
@@ -60,4 +60,5 @@ Verified, but not yet signed by 2 distinct verifiers.
 - BUG-029 [P2 · Verified · 2/2 codex,claude] Opening Parts starts a large preview before a part is chosen — A 100 MB fixture stalled Chromium for 584 ms while opening the parts list. An explicit load is appropriate for a preview of that size. — `catalog/web/app.js`
 - BUG-030 [P2 · Verified · 2/2 codex,claude] Concurrent thumbnail requests start duplicate Mac conversions — Four simultaneous cold requests for the same thumbnail launched redundant conversions. A species page can queue dozens of thumbnails. — `catalog/app.py`
 - BUG-031 [P2 · Verified · 2/2 codex,claude] A failed asset stream can write a second HTTP response — An I/O failure after a successful response header can append an error response to the partial file. — `catalog/app.py`
+- BUG-032 [P2 · Verified · 2/2 codex,claude] A delayed save can label the preview with the wrong part — Changing components while a saved edit refreshes the project can make the dropdown name a different part than the rendered model. — `catalog/web/app.js`
 - BUG-025 [P3 · Verified · 2/2 codex,claude] Rescanning a removed photo leaves its thumbnail on the Mac — A project photo removed during a successful rescan can leave a smaller local copy after the catalog releases the full-size photo. — `catalog/library.py`, `catalog/app.py`
