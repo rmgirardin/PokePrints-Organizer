@@ -45,20 +45,22 @@
              sqlite3.connect(self.server.home / "catalog.sqlite3", timeout=10)
 --- a/catalog/tests/test_catalog.py
 +++ b/catalog/tests/test_catalog.py
-@@ -7,7 +7,7 @@
+@@ -5,8 +5,10 @@
+ import subprocess
+ import sys
  import tempfile
- import threading
++import threading
  import unittest
 -from contextlib import closing
 +from contextlib import closing, contextmanager
- from http.client import HTTPConnection
++from http.client import HTTPConnection
  from pathlib import Path
  from unittest.mock import patch
-@@ -36,6 +36,52 @@
 
+@@ -35,6 +37,52 @@
      def scan(self):
          return library.scan(self.home, self.source, "monthly")
-+
+
 +    @contextmanager
 +    def serve(self):
 +        with app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler) as server:
@@ -104,6 +106,60 @@
 +                    "no-store" if ext == "stl" else "immutable",
 +                    headers["Cache-Control"],
 +                )
-
++
      def test_browse_index_reads_only_local_labels_and_groups_each_project_once(self):
          (self.source / "January 2026" / "Unknown").mkdir()
+         self.scan()
+@@ -64,6 +112,52 @@
+             self.assertEqual([p["title"] for p in selected], ["Togepi Egg Display"])
+             self.assertNotIn("files", selected[0])
+             self.assertEqual(app.browse(db, "", "")["projects"][0]["title"], "Unknown")
++
++    def test_cached_browse_and_detail_do_not_probe_disconnected_source(self):
++        self.scan()
++        (row,) = self.rows()
++        self.source.rename(self.base / "offline")
++        with app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler) as server:
++            server.home = self.home
++            thread = threading.Thread(
++                target=server.serve_forever, kwargs={"poll_interval": 0.01}
++            )
++            thread.start()
++            try:
++                with closing(
++                    HTTPConnection("127.0.0.1", server.server_port, timeout=5)
++                ) as client:
++                    project_url = "/api/projects/" + row["id"]
++                    with patch.object(
++                        app,
++                        "online",
++                        side_effect=AssertionError("Unexpected source probe"),
++                    ):
++                        for url in (
++                            "/api/browse",
++                            "/api/browse?pokemon=togepi",
++                            project_url + "?cached=1",
++                        ):
++                            client.request("GET", url)
++                            response = client.getresponse()
++                            self.assertEqual(response.status, 200)
++                            self.assertTrue(json.load(response))
++                    file = json.loads(row["files"])[0]
++                    client.request(
++                        "POST",
++                        project_url + "/reveal",
++                        json.dumps({"path": file["path"]}),
++                        {
++                            "Origin": f"http://127.0.0.1:{server.server_port}",
++                            "Content-Type": "application/json",
++                        },
++                    )
++                    response = client.getresponse()
++                    self.assertEqual(response.status, 409)
++                    self.assertIn("Reconnect", json.load(response)["error"])
++            finally:
++                server.shutdown()
++                thread.join()
+
+     def test_aliases_group_and_search_without_changing_saved_tags(self):
+         self.scan()

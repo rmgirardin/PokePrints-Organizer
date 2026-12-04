@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-04
-Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 6 · Closed: 0
+Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 0 · Closed: 6
 
 ## Remaining areas from latest audit
 
@@ -50,13 +50,13 @@ Entire project. No audit performed yet.
 
 Verified, but not yet signed by 2 distinct verifiers.
 
-- BUG-026 [P2 · Verified · 1/2 codex] Existing archive projects are missing from their Pokémon groups — Nine existing projects appeared under Unassigned. Searching the local catalog for Suicune did not return either Suicine model. — `catalog/library.py`
-- BUG-027 [P2 · Verified · 1/2 codex] Saved species aliases split projects across duplicate groups — Editing a tag to NidoranF hides the project from its canonical group. — `catalog/app.py`
-- BUG-028 [P2 · Verified · 1/2 codex] Viewer code downloads again on each project visit — Every new Parts page transferred the 2.2 MB viewer. Chromium also kept a second browser-cached copy of a 100 MB model. — `catalog/app.py`
-- BUG-029 [P2 · Verified · 1/2 codex] Opening Parts starts a large preview before a part is chosen — A 100 MB fixture stalled Chromium for 584 ms while opening the parts list. An explicit load is appropriate for a preview of that size. — `catalog/web/app.js`
-- BUG-030 [P2 · Verified · 1/2 codex] Concurrent thumbnail requests start duplicate Mac conversions — Four simultaneous cold requests for the same thumbnail launched redundant conversions. A species page can queue dozens of thumbnails. — `catalog/app.py`
-- BUG-025 [P3 · Verified · 1/2 codex] Rescanning a removed photo leaves its thumbnail on the Mac — A project photo removed during a successful rescan can leave a smaller local copy after the catalog releases the full-size photo. — `catalog/library.py`, `catalog/app.py`
+(none)
 
 ## Closed
 
-(none)
+- BUG-026 [P2 · Verified · 2/2 codex,claude] Existing archive projects are missing from their Pokémon groups — Nine existing projects appeared under Unassigned. Searching the local catalog for Suicune did not return either Suicine model. — `catalog/library.py`
+- BUG-027 [P2 · Verified · 2/2 codex,claude] Saved species aliases split projects across duplicate groups — Editing a tag to NidoranF hides the project from its canonical group. — `catalog/app.py`
+- BUG-028 [P2 · Verified · 2/2 codex,claude] Viewer code downloads again on each project visit — Every new Parts page transferred the 2.2 MB viewer. Chromium also kept a second browser-cached copy of a 100 MB model. — `catalog/app.py`
+- BUG-029 [P2 · Verified · 2/2 codex,claude] Opening Parts starts a large preview before a part is chosen — A 100 MB fixture stalled Chromium for 584 ms while opening the parts list. An explicit load is appropriate for a preview of that size. — `catalog/web/app.js`
+- BUG-030 [P2 · Verified · 2/2 codex,claude] Concurrent thumbnail requests start duplicate Mac conversions — Four simultaneous cold requests for the same thumbnail launched redundant conversions. A species page can queue dozens of thumbnails. — `catalog/app.py`
+- BUG-025 [P3 · Verified · 2/2 codex,claude] Rescanning a removed photo leaves its thumbnail on the Mac — A project photo removed during a successful rescan can leave a smaller local copy after the catalog releases the full-size photo. — `catalog/library.py`, `catalog/app.py`
