@@ -1,0 +1,71 @@
+--- a/catalog/app.py
++++ b/catalog/app.py
+@@ -20,6 +20,7 @@
+     connect,
+     describe,
+     fingerprint,
++    matcher,
+     online,
+     pokedex,
+     root_identity,
+@@ -52,19 +53,30 @@
+ def browse(db, group, query):
+     groups = {}
+     projects = []
++    _, aliases = matcher()
++
++    def canonical(tag):
++        return aliases.get(words(tag), tag)
++
++    if group:
++        group = words(canonical(group)) or group
+     group_name = group or "Unassigned"
+-    query = words(query)
++    terms = {words(query), words(canonical(query))} - {""}
+     for row in db.execute(
+         "SELECT id, folder, title, coalesce(tags, detected) AS tags FROM projects ORDER BY folder"
+     ):
+         tags = json.loads(row["tags"])
+-        labels = {words(tag) or tag: tag for tag in tags} or {"": "Unassigned"}
++        labels = {words(tag) or tag: tag for tag in map(canonical, tags)} or {
++            "": "Unassigned"
++        }
+         if group is not None and group in labels:
+             group_name = pokedex().get(group, (None, labels[group]))[1]
+-        if query and query not in words(
+-            " ".join([row["folder"], row["title"] or "", *labels.values()])
+-        ):
+-            continue
++        if terms:
++            searchable = words(
++                " ".join([row["folder"], row["title"] or "", *tags, *labels.values()])
++            )
++            if not any(term in searchable for term in terms):
++                continue
+         if group is not None:
+             if group in labels:
+                 project = db.execute(
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -64,6 +64,21 @@
+             self.assertEqual([p["title"] for p in selected], ["Togepi Egg Display"])
+             self.assertNotIn("files", selected[0])
+             self.assertEqual(app.browse(db, "", "")["projects"][0]["title"], "Unknown")
++
++    def test_aliases_group_and_search_without_changing_saved_tags(self):
++        self.scan()
++        tags = ["NidoranF", "Nidoran♀", "Favorites"]
++        with closing(library.connect(self.home)) as db, db:
++            db.execute("UPDATE projects SET tags=?", (json.dumps(tags),))
++            for spelling in ("NidoranF", "Nidoran♀", "Nidoran-F"):
++                groups = app.browse(db, None, spelling)["groups"]
++                self.assertEqual(
++                    [(g["name"], g["count"], g["number"]) for g in groups],
++                    [("Favorites", 1, None), ("Nidoran-F", 1, 29)],
++                )
++                self.assertEqual(
++                    app.browse(db, spelling, "")["projects"][0]["tags"], tags
++                )
+
+     def test_rescan_reuses_assets_and_retains_corrections(self):
+         self.scan()

@@ -1,0 +1,75 @@
+--- a/catalog/library.py
++++ b/catalog/library.py
+@@ -58,6 +58,17 @@
+ def matcher():
+     data = HERE.parent / "scripts/data"
+     labels = {key: name for key, (_, name) in pokedex().items()}
++    # Local archive spellings and species without a numbered sprite in this sheet.
++    labels.update(
++        {
++            "suicine": "Suicune",
++            "deoxis": "Deoxys",
++            "deoxysattack": "Deoxys",
++            "browt": "Browt",
++            "gecqua": "Gecqua",
++            "pombon": "Pombon",
++        }
++    )
+     for row in (data / "pokemon_aliases.tsv").read_text().splitlines():
+         if row and not row.startswith("#"):
+             alias, canonical = row.split("\t")
+@@ -116,6 +127,22 @@
+                     f"INSERT INTO projects ({fields}) SELECT {fields} FROM legacy_projects"
+                 )
+                 db.execute("DROP TABLE legacy_projects")
++            if db.execute("PRAGMA user_version").fetchone()[0] == 0:
++                for row in db.execute(
++                    "SELECT id, folder, detected, files FROM projects"
++                ).fetchall():
++                    detected = set(json.loads(row["detected"]))
++                    refreshed = detected | species(Path(row["folder"]).name)
++                    for entry in json.loads(row["files"]):
++                        path = Path(entry["path"])
++                        if path.suffix.lower() in MODELS:
++                            refreshed.update(species(path.stem))
++                    if refreshed != detected:
++                        db.execute(
++                            "UPDATE projects SET detected=? WHERE id=?",
++                            (json.dumps(sorted(refreshed)), row["id"]),
++                        )
++                db.execute("PRAGMA user_version=1")
+     except Exception:
+         db.close()
+         raise
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -64,6 +64,29 @@
+             self.assertEqual([p["title"] for p in selected], ["Togepi Egg Display"])
+             self.assertNotIn("files", selected[0])
+             self.assertEqual(app.browse(db, "", "")["projects"][0]["title"], "Unknown")
++
++    def test_cached_species_refresh_with_source_disconnected(self):
++        project = self.source / "January 2026" / "Suicine"
++        project.mkdir()
++        (project / "June_DeoxysAttack_body.stl").write_bytes(b"model")
++        self.scan()
++        with closing(library.connect(self.home)) as db, db:
++            db.execute("PRAGMA user_version=0")
++            db.execute("""UPDATE projects SET detected='["Cleffa"]', tags='[]',
++                       title='Favorite' WHERE folder LIKE '%Suicine'""")
++        self.source.rename(self.base / "offline")
++        for _ in range(2):
++            with closing(library.connect(self.home)) as db:
++                row = db.execute(
++                    "SELECT * FROM projects WHERE title='Favorite'"
++                ).fetchone()
++                self.assertEqual(
++                    json.loads(row["detected"]), ["Cleffa", "Deoxys", "Suicune"]
++                )
++                self.assertEqual(json.loads(row["tags"]), [])
++        self.assertEqual(
++            library.species("Browt Gecqua Pombon"), {"Browt", "Gecqua", "Pombon"}
++        )
+
+     def test_rescan_reuses_assets_and_retains_corrections(self):
+         self.scan()
