@@ -12,8 +12,8 @@
 
 No audit performed yet.
 Audit confidence: Not assessed
-Findings updated: 2026-12-01
-Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 0 · Closed: 0
+Findings updated: 2026-12-04
+Active findings: 25 (P0 3 · P1 6 · P2 14 · P3 2) · Awaiting countersign: 0 · Closed: 0
 
 ## Remaining areas from latest audit
 
@@ -45,6 +45,7 @@ Entire project. No audit performed yet.
 - BUG-023 [P2 · Open] An empty later import erases the record of the previous batch — The only record linking an original month folder to a renamed project can disappear on the next run. — `scripts/sort_pokemon_models.sh`, `scripts/normalize_sorted_names.sh`, `scripts/humanize_sorted_names.sh`
 - BUG-024 [P2 · Open] A capitalization-only project rename fails on a standard Mac volume — A change in capitalization can stop cleanup and remove a working shortcut to the project. — `scripts/normalize_sorted_names.sh`
 - BUG-009 [P3 · Open] Running either cleanup preview creates a reports folder — A dry-run changes the tree even when there are no projects to rename. — `scripts/normalize_sorted_names.sh`, `scripts/humanize_sorted_names.sh`
+- BUG-025 [P3 · Open] Rescanning a removed photo leaves its thumbnail on the Mac — A project photo removed during a successful rescan can leave a smaller local copy after the catalog releases the full-size photo. — `catalog/library.py`, `catalog/app.py`
 
 ## Awaiting countersign
 
