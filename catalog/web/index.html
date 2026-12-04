@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>PokePrints · Local catalog</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="importmap">
+      { "imports": { "three": "/vendor/three.module.js" } }
+    </script>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/"
+        ><span class="mark" aria-hidden="true"></span>PokePrints</a
+      ><span>Local catalog</span>
+    </header>
+    <main>
+      <p id="notice" role="status" hidden></p>
+      <section id="library" hidden>
+        <a id="browse-back" class="back" href="/" hidden>← All Pokémon</a>
+        <div class="heading">
+          <h1 id="library-title">Pokémon</h1>
+          <input
+            id="search"
+            type="search"
+            aria-label="Search projects or Pokémon"
+            placeholder="Search projects or Pokémon"
+          />
+        </div>
+        <p class="meta" id="source-state"></p>
+        <details id="warnings" hidden>
+          <summary>Scan notes</summary>
+          <ul></ul>
+        </details>
+        <div id="cards" class="cards"></div>
+      </section>
+      <section id="project" hidden>
+        <a id="project-back" class="back" href="/">← Pokémon</a>
+        <div class="heading">
+          <h1 id="title"></h1>
+          <button id="edit">Edit project</button>
+        </div>
+        <p class="meta" id="project-meta"></p>
+        <p class="meta" id="location"></p>
+        <form id="editor" hidden>
+          <label>Title<input name="title" required maxlength="512" /></label
+          ><label>Pokémon, separated by commas<input name="tags" /></label>
+          <label>Cover photo<select name="cover"></select></label>
+          <div>
+            <button type="submit">Save changes</button>
+            <button type="button" id="cancel">Cancel</button>
+          </div>
+        </form>
+        <nav id="tabs" aria-label="Project views">
+          <button data-tab="photos">Photos</button
+          ><button data-tab="parts">Parts</button
+          ><button data-tab="files">Files</button>
+        </nav>
+        <div id="photos" hidden></div>
+        <div id="parts" hidden>
+          <div class="inspection">
+            <div id="canvas-wrap">
+              <span id="viewer-state" role="status"></span>
+            </div>
+            <div class="part-controls">
+              <label for="part">STL file</label
+              ><select id="part"></select>
+              <p class="meta" id="part-path"></p>
+              <p class="meta" id="part-actions"></p>
+              <button id="load-part" hidden>Load preview</button>
+              <p class="meta" id="mesh-info"></p>
+              <p class="meta">
+                Drag to rotate · Scroll or pinch to zoom · Shift-drag to pan
+              </p>
+              <button id="reset">Reset view</button>
+            </div>
+          </div>
+        </div>
+        <div id="files" hidden></div>
+      </section>
+    </main>
+  </body>
+</html>

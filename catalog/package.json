@@ -1,0 +1,11 @@
+{
+  "name": "pokeprints-local",
+  "private": true,
+  "scripts": {
+    "start": "python3 app.py demo",
+    "test": "python3 -m unittest discover -s tests"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  }
+}

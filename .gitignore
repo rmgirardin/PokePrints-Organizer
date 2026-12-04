@@ -1,2 +1,7 @@
 /.nova
 .DS_Store
+
+/catalog/node_modules/
+__pycache__/
+
+.wrangler/

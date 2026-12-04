@@ -4,7 +4,59 @@
 ![Shell Bash](https://img.shields.io/badge/shell-bash-4EAA25)
 [![License MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Shell scripts for organizing Pokemon 3D-print project folders, standardizing names, and generating a browsable photo directory.
+## Local print catalog
+
+Browse project photos, inspect the original file tree, and rotate individual STL models in a local browser. The catalog scans sources read-only and caches photos and full-detail STL previews on your Mac. It runs independently of the older organizer scripts.
+
+From the repository root, use Python 3.9 or later and npm to start the two-part Togepi sample:
+
+```bash
+cd catalog
+npm ci
+npm start
+```
+
+Open [PokePrints on this Mac](http://127.0.0.1:8765/), select **Togepi**, then **Togepi Egg Display**, and choose **Parts**. Drag to rotate, Shift-drag to pan, scroll or pinch to zoom, or focus the viewer and use the arrow and plus/minus keys. The sample contains two synthetic STL solids and two renders of those models. npm downloads the viewer once. Subsequent launches work offline.
+
+The home page groups projects by Pokémon. A project with several species appears under each one. Projects without a species are under **Unassigned**. Browsing uses the Mac’s saved inventory and a bundled [Pokémon Showdown sprite sheet](https://play.pokemonshowdown.com/sprites/pokemonicons-sheet.png). Opening a species loads project thumbnails. Opening **Parts** shows the component list. STL previews load from the Mac cache. For a part larger than 25 MiB, choose **Load preview** or select the file to inspect it. Scanning, **Show in Finder**, and **Open file** access the original source.
+
+The main collection is `/Volumes/PhotoVault/MyPokePrints` on pi-NAS. Each month contains project folders. From `catalog/`, scan it when the share is mounted, then open the local catalog:
+
+```bash
+python3 app.py scan "/Volumes/PhotoVault/MyPokePrints" --layout monthly
+python3 app.py serve
+```
+
+Choose `monthly` for `Month/Project` or `sorted` for `Species/Project`. A species folder with its own model files becomes a project containing its direct models and photos. Each immediate subfolder remains a separate project. With a sorted source the scanner groups resolved project shortcuts with their canonical project. It reports unresolved entries for review. Reload the library after a scan or drive change. Use **Edit project** to correct titles, species, or covers. **Show in Finder** and **Open file** use the connected original; cached photos and rotatable parts remain available after disconnection.
+
+The sample uses its own local catalog in `~/Library/Application Support/PokePrints Demo/`. Stop the sample server before opening your real catalog on the same port.
+
+Catalog data lives in `~/Library/Application Support/PokePrints/`. Use `python3 app.py serve` to reopen it without rescanning. For a separate catalog, put `--data-dir "/path/to/local/catalog"` before the command on every run. Press Control-C in the server terminal to stop it. Run `npm test` for the scanner regression checks.
+
+If a drive remounts at a different path, use its original mount path to keep existing project links. A replacement folder at a previously scanned path gets a separate entry. Cache size follows the full-size photos and STLs you scan.
+
+The prototype supports STL inspection. Other formats such as 3MF appear in the inventory.
+
+## Photo gallery snapshot
+
+From `catalog/`, build a standalone gallery from the demo and preview it on this Mac:
+
+```bash
+snapshot=$(python3 app.py --data-dir "$HOME/Library/Application Support/PokePrints Demo" export-gallery)
+npx wrangler@4.99.0 dev --local --ip 127.0.0.1 --port 8766 --config "$snapshot/wrangler.jsonc"
+```
+
+Open [the gallery preview](http://127.0.0.1:8766/tools/pokeprints/). Search by project or Pokémon, view the photos, and expand **Files** for paths and sizes. **Open on this Mac** opens the corresponding project in the local catalog on port 8765. The phone view works from the snapshot alone.
+
+Use `python3 app.py export-gallery` for your regular catalog. It reads cached photos even when the drive is disconnected. Each export gets its own directory under `gallery-snapshots/`. Only its `public/` folder is served. It contains HTML, styles, a small browser script, and JPEGs generated from decoded pixels. Projects marked missing are omitted. An export error preserves earlier snapshots.
+
+For a replacement release, pass `export-gallery --previous <last-published-snapshot-id>` to include photos still referenced by the previous version. Use the directory name of the last snapshot actually released.
+
+The included Worker configuration disables public worker and preview URLs. The intended live route is the family site's Access-protected `/tools/pokeprints/`, with a private service binding for every page and photo. Live routing and deployment are separate from the local preview. See the [catalog design](docs/superpowers/specs/2026-12-01-print-catalog-design.md).
+
+## Legacy organizer scripts
+
+These scripts move, rename, and flatten folders. The project review reproduced file overwrites during cleanup and source deletion during gallery replacement. Use disposable copies for the examples below.
 
 ## What this does
 
