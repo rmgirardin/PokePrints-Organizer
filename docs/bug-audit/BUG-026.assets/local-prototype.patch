@@ -71,5 +71,5 @@
 +            library.species("Browt Gecqua Pombon"), {"Browt", "Gecqua", "Pombon"}
 +        )
 
-     def test_rescan_reuses_assets_and_retains_corrections(self):
-         self.scan()
+     def test_thumbnail_retained_until_last_photo_reference_is_removed(self):
+         project = self.source / "January 2026" / "Other"
