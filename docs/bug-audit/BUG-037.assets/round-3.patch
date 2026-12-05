@@ -1,0 +1,110 @@
+--- a/catalog/library.py
++++ b/catalog/library.py
+@@ -400,25 +400,23 @@
+     ]
+     if not candidates:
+         return None
+-    error = f"Cannot verify every file after the drive changed identity: {path}. Prior catalog preserved."
+-    if len(candidates) != 1 or not files:
+-        raise ValueError(error)
++    if len(candidates) != 1:
++        return None
+     old = candidates[0]
+     delta = int(inode) - int(old["identity"].split(":", 1)[0])
+-    expected = {f["path"]: f for f in project_files(old)}
+-    if expected.keys() != {f["path"] for f in files}:
+-        raise ValueError(error)
+-    for entry in files:
+-        prior = expected[entry["path"]]
++    current = {f["path"]: f for f in files}
++    matched_hash = False
++    for prior in project_files(old):
++        entry = current.get(prior["path"])
+         ino, size, mtime = prior["signature"][:3]
+-        if entry["signature"] != [(ino + delta) % (1 << 64), size, mtime]:
+-            raise ValueError(error)
+-        if (
+-            prior["asset"]
+-            and not prior.get("stale")
+-            and prior["asset"] != entry["asset"]
+-        ):
+-            raise ValueError(error)
++        if not entry or entry["signature"] != [(ino + delta) % (1 << 64), size, mtime]:
++            return None
++        if prior["asset"] and not prior.get("stale"):
++            if prior["asset"] != entry["asset"]:
++                return None
++            matched_hash = True
++    if not matched_hash:
++        return None
+     return old
+ 
+ 
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -520,6 +520,7 @@
+                 )
+ 
+         remount()
++        (self.source / row["folder"] / "added.txt").write_text("new")
+         _, warnings = self.scan()
+         self.assertTrue(any("Verified after drive remount" in w for w in warnings))
+         (same,) = self.rows()
+@@ -530,10 +531,33 @@
+         data = path.read_bytes()
+         path.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+         library.os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+-        with self.assertRaisesRegex(ValueError, "Cannot verify every file"):
+-            self.scan()
+-        self.assertEqual(self.rows()[0]["identity"], shifted)
+-        self.assertFalse(self.rows()[0]["missing"])
++        _, warnings = self.scan()
++        self.assertTrue(any("retained separately" in w for w in warnings))
++        previous = next(r for r in self.rows() if r["id"] == row["id"])
++        self.assertTrue(previous["missing"])
++        self.assertEqual(previous["title"], "My title")
++        self.assertIsNone(next(r for r in self.rows() if not r["missing"])["title"])
++
++    @unittest.skipUnless(sys.platform == "darwin", "uses directory birth time")
++    def test_remount_requires_a_previously_hashed_file(self):
++        directory = self.source / "January 2026/Togepi Egg Display"
++        shutil.rmtree(directory)
++        directory.mkdir()
++        (directory / "only.3mf").write_bytes(b"part")
++        self.scan()
++        (row,) = self.rows()
++        files = json.loads(row["files"])
++        self.assertIsNone(files[0]["asset"])
++        files[0]["signature"][0] -= 1
++        ino, birth = row["identity"].split(":")
++        with closing(library.connect(self.home)) as db, db:
++            db.execute(
++                "UPDATE projects SET identity=?,files=?",
++                (f"{int(ino) - 1}:{birth}", json.dumps(files)),
++            )
++        _, warnings = self.scan()
++        self.assertTrue(any("retained separately" in w for w in warnings))
++        self.assertTrue(next(r for r in self.rows() if r["id"] == row["id"])["missing"])
+ 
+     def test_sidecar_excluded_from_old_and_new_file_lists(self):
+         directory = self.source / "January 2026/Togepi Egg Display"
+--- a/README.md
++++ b/README.md
+@@ -33,7 +33,7 @@
+ 
+ Catalog data lives in `~/Library/Application Support/PokePrints/`. Use `python3 app.py serve` to reopen it without rescanning. For a separate catalog, put `--data-dir "/path/to/local/catalog"` before the command on every run. Press Control-C in the server terminal to stop it. Run `npm test` for the scanner regression checks.
+ 
+-If a drive remounts at a different path, use its original mount path to keep existing project links. If metadata reload reports a changed project after an SMB remount, run a normal scan. It can reconnect the existing ID when the directory birth time, file paths, sizes, timestamps, cached content hashes and inode changes agree. A replacement folder at a previously scanned path gets a separate entry. Cache size follows the full-size photos and STLs you scan.
++If a drive remounts at a different path, use its original mount path to keep existing project links. If metadata reload reports a changed project after an SMB remount, run a normal scan. It can reconnect the existing ID when the directory birth time, file paths, sizes, timestamps, cached content hashes and inode changes agree for the previously recorded files, including at least one cached content hash. Extra files can be added between scans. An ambiguous match gets a separate entry and the prior ID retains its corrections. Cache size follows the full-size photos and STLs you scan.
+ 
+ The prototype supports STL inspection. Other formats such as 3MF appear in the inventory.
+ 
+@@ -54,7 +54,7 @@
+ 
+ After saving the file, open **Edit project → Reload metadata file**. The index and project use the refreshed corrections, including when PhotoVault is later disconnected. Editable fields in the browser continue to save on the Mac. Fields set in the JSON file are edited there.
+ 
+-From `catalog/`, run `python3 app.py metadata "/Volumes/PhotoVault/MyPokePrints" --init` to create missing files for previously scanned projects. It includes existing manual corrections and preserves existing files. For an older catalog that has never recorded project folder identities, run a normal scan once before initialization. Omit `--init` to import edits across the collection without scanning models or photos. Ordinary scans also read the files. Invalid metadata reports the offending path and keeps the last successful inventory.
++From `catalog/`, run `python3 app.py metadata "/Volumes/PhotoVault/MyPokePrints" --init` to create missing files for previously scanned projects. It includes existing manual corrections and preserves existing files. If a write fails partway through, rerun the command after fixing the problem. Completed templates keep their corrections. For an older catalog that has never recorded project folder identities, run a normal scan once before initialization. Omit `--init` to import edits across the collection without scanning models or photos. Ordinary scans also read the files. Invalid metadata reports the offending path and keeps the last successful inventory.
+ 
+ ## Photo gallery snapshot
+ 

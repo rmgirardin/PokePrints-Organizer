@@ -1,0 +1,134 @@
+--- a/catalog/web/app.js
++++ b/catalog/web/app.js
+@@ -7,6 +7,7 @@
+ };
+ let project,
+   viewer,
++  activePart,
+   modelDownload,
+   requestedPart,
+   loadNumber = 0;
+@@ -196,6 +197,7 @@
+ }
+ function disposePart() {
+   loadNumber++;
++  activePart = null;
+   modelDownload?.abort();
+   viewer?.dispose();
+   viewer = null;
+@@ -204,6 +206,7 @@
+   disposePart();
+   const token = loadNumber,
+     f = project.files.find((f) => f.path === $("part").value);
++  activePart = f;
+   $("part-path").textContent = f?.path || "";
+   $("part-actions").replaceChildren(...(f ? fileActions(f) : []));
+   $("mesh-info").textContent = "";
+@@ -344,9 +347,9 @@
+   }
+ }
+ async function detail(id) {
++  const refreshed = await request(endpoint(id) + "?cached=1");
+   const previousPart = project?.id === id ? $("part").value : "";
+-  const previousAsset = project?.files.find(f => f.path === previousPart)?.asset;
+-  project = await request(endpoint(id) + "?cached=1");
++  project = refreshed;
+   $("project-back").href = browseUrl(group, params.get("q"));
+   $("project-back").textContent = group === null ? "← Pokémon" : "← Projects";
+   document.title = project.title + " · PokePrints";
+@@ -427,7 +430,10 @@
+         : "photos",
+     );
+   window.onhashchange = currentTab;
+-  const samePreview = viewer && location.hash === "#parts" && stls.some(f => f.path === previousPart && f.asset === previousAsset);
++  const selected = stls.find(f => f.path === $("part").value);
++  const samePreview = location.hash === "#parts" && selected && activePart &&
++    selected.path === activePart.path && selected.asset === activePart.asset &&
++    selected.size === activePart.size && selected.stale === activePart.stale;
+   if (!samePreview) currentTab();
+ }
+ const id = location.pathname.split("/")[2];
+--- /dev/null
++++ b/catalog/tests/part-selection.cjs
+@@ -0,0 +1,81 @@
++// Run with Playwright available to Node: node tests/part-selection.cjs
++const assert = require("node:assert/strict");
++const { spawn } = require("node:child_process");
++const { once } = require("node:events");
++const fs = require("node:fs/promises");
++const os = require("node:os");
++const path = require("node:path");
++const { chromium } = require("playwright");
++
++async function run() {
++  const home = await fs.mkdtemp(path.join(os.tmpdir(), "pokeprints-part-"));
++  const server = spawn("python3", ["-u", "app.py", "--data-dir", home, "demo", "--port", "0"], {
++    cwd: path.resolve(__dirname, ".."), stdio: ["ignore", "pipe", "inherit"],
++  });
++  const stopped = once(server, "exit");
++  let browser;
++  try {
++    let output = "";
++    for await (const chunk of server.stdout.iterator({ destroyOnReturn: false })) {
++      output += chunk;
++      if (/http:\/\/127\.0\.0\.1:\d+\//.test(output)) break;
++    }
++    const origin = output.match(/http:\/\/127\.0\.0\.1:\d+/)[0];
++    const { projects } = await (await fetch(origin + "/api/browse?pokemon=togepi")).json();
++    const project = projects[0];
++    browser = await chromium.launch({
++      executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE,
++      args: ["--enable-unsafe-swiftshader", "--use-angle=swiftshader"],
++    });
++    const page = await browser.newPage();
++    let modelRequests = 0;
++    page.on("request", (r) => { if (r.url().endsWith("/stl")) modelRequests++; });
++    await page.goto(origin + "/projects/" + project.id + "#parts");
++    await page.waitForFunction(() => document.querySelector("#mesh-info").textContent.includes("triangles"));
++    const options = await page.locator("#part option").allTextContents();
++
++    for (const duringLoad of [false, true]) {
++      const target = options[duringLoad ? 0 : 1];
++      const title = duringLoad ? "Save during load" : "Save after load";
++      await page.evaluate((delayModel) => {
++        const fetchOriginal = window.fetch.bind(window);
++        window.releaseDetail = window.releaseModel = null;
++        window.fetch = async (url, options) => {
++          const response = await fetchOriginal(url, options);
++          if (String(url).endsWith("?cached=1"))
++            await new Promise(resolve => { window.releaseDetail = resolve; });
++          if (delayModel && String(url).endsWith("/stl"))
++            await new Promise(resolve => { window.releaseModel = resolve; });
++          return response;
++        };
++        window.restoreFetch = () => { window.fetch = fetchOriginal; };
++      }, duringLoad);
++      const count = modelRequests;
++      await page.click("#edit");
++      await page.locator("[name=title]").fill(title);
++      await page.click('#editor button[type="submit"]');
++      await page.waitForFunction(() => !!window.releaseDetail);
++      await page.selectOption("#part", target);
++      if (duringLoad) await page.waitForFunction(() => !!window.releaseModel);
++      else await page.waitForFunction(() => document.querySelector("#mesh-info").textContent.includes("triangles"));
++      await page.evaluate(() => window.releaseDetail());
++      await page.waitForFunction((title) => document.querySelector("#title").textContent === title, title);
++      await page.evaluate(() => { window.releaseModel?.(); window.restoreFetch(); });
++      await page.waitForFunction(() => document.querySelector("#mesh-info").textContent.includes("triangles"));
++      assert.equal(await page.locator("#part").inputValue(), target);
++      assert.equal(await page.locator("#part-path").textContent(), target);
++      assert.equal(await page.locator("canvas").count(), 1);
++      assert.equal(await page.locator("#mesh-info").textContent(),
++        duringLoad ? "5,616 triangles" : "1,728 triangles");
++      assert.equal(modelRequests, count + 1);
++    }
++    console.log("Part selection and preview stayed in sync across both delayed saves.");
++  } finally {
++    if (browser) await browser.close();
++    server.kill();
++    await stopped;
++    await fs.rm(home, { recursive: true, force: true });
++  }
++}
++
++run().catch((error) => { console.error(error); process.exitCode = 1; });

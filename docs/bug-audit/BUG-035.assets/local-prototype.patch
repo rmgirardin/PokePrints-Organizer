@@ -1,0 +1,118 @@
+--- a/catalog/library.py
++++ b/catalog/library.py
+@@ -89,7 +89,10 @@
+ 
+ 
+ def root_identity(path):
+-    st = path.stat()
++    return directory_identity(path.stat())
++
++
++def directory_identity(st):
+     if not stat.S_ISDIR(st.st_mode):
+         raise ValueError("Source must be a directory.")
+     # macOS device numbers can change across mounts. Birth time and inode persist.
+@@ -470,25 +473,36 @@
+             raise ValueError(
+                 "Project is missing. Reconnect the source and scan it again."
+             )
++        def checked_folder(row):
++            path = root / row["folder"]
++            if (
++                root not in path.parents
++                or path.resolve(strict=True) != path
++                or root_identity(path) != row["identity"]
++            ):
++                raise ValueError(f"Project moved or changed. Rescan first: {path}")
++            return path
++
++        if initialize:
++            for row in rows:
++                checked_folder(row)
+         staged = []
+         created = 0
+         for row in rows:
+-            directory = root / row["folder"]
+-            if (
+-                root not in directory.parents
+-                or directory.resolve(strict=True) != directory
+-                or root_identity(directory) != row["identity"]
+-            ):
+-                raise ValueError(f"Project moved or changed. Rescan first: {directory}")
+-            if initialize:
+-                fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+-                try:
++            directory = checked_folder(row)
++            fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
++            try:
++                if directory_identity(os.fstat(fd)) != row["identity"]:
++                    raise ValueError(f"Project changed during refresh: {directory}")
++                if initialize:
+                     created += initialize_metadata(fd, row)
+-                finally:
+-                    os.close(fd)
+-            staged.append((read_metadata(directory), row["id"]))
++                staged.append((read_metadata(directory, fd), row["id"]))
++            finally:
++                os.close(fd)
+         if not online(source):
+             raise ValueError("Source disconnected during metadata refresh.")
++        for row in rows:
++            checked_folder(row)
+         with db:
+             db.executemany("UPDATE projects SET metadata=? WHERE id=?", staged)
+     return created, len(staged)
+--- a/catalog/metadata.py
++++ b/catalog/metadata.py
+@@ -12,10 +12,14 @@
+ FIELDS = ("title", "pokemon", "cover", "notes")
+ 
+ 
+-def read_metadata(directory):
++def read_metadata(directory, directory_fd=None):
+     path = directory / FILENAME
+     try:
+-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
++        fd = os.open(
++            path if directory_fd is None else FILENAME,
++            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
++            dir_fd=directory_fd,
++        )
+     except FileNotFoundError:
+         return None
+     try:
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -374,6 +374,32 @@
+             library.refresh_metadata(self.home, self.source, True)
+         self.assertEqual(list(directory.iterdir()), [])
+ 
++    def test_refresh_keeps_correction_if_project_moves_during_read(self):
++        self.scan()
++        directory = self.source / self.rows()[0]["folder"]
++        (directory / "pokeprints.json").write_text('{"title":"Saved"}')
++        library.refresh_metadata(self.home, self.source)
++        def move(path, fd):
++            path.rename(self.base / "moved")
++            path.mkdir()
++            return None
++        with patch.object(library, "read_metadata", side_effect=move):
++            with self.assertRaisesRegex(ValueError, "moved or changed"):
++                library.refresh_metadata(self.home, self.source)
++        self.assertEqual(library.describe(self.rows()[0])["title"], "Saved")
++
++    def test_init_checks_all_folders_before_writing_templates(self):
++        first = self.source / "January 2026/Togepi Egg Display"
++        second = first.with_name("Zoroark")
++        shutil.copytree(first, second)
++        self.scan()
++        second.rename(self.base / "moved")
++        second.mkdir()
++        with self.assertRaisesRegex(ValueError, "moved or changed"):
++            library.refresh_metadata(self.home, self.source, True)
++        self.assertFalse((first / "pokeprints.json").exists())
++        self.assertFalse((second / "pokeprints.json").exists())
++
+     def test_reload_metadata_via_project_editor(self):
+         self.scan()
+         (row,) = self.rows()

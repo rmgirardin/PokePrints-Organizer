@@ -1,0 +1,26 @@
+--- a/catalog/metadata.py
++++ b/catalog/metadata.py
+@@ -51,7 +51,9 @@
+                 or ".." in PurePosixPath(value).parts
+             ):
+                 raise ValueError("cover must be a project-relative photo path")
+-        return json.dumps(fields, ensure_ascii=False)
++        result = json.dumps(fields, ensure_ascii=False)
++        result.encode("utf-8")  # SQLite text must contain valid Unicode scalar values.
++        return result
+     except (TypeError, ValueError, RecursionError) as exc:
+         raise ValueError(f"{path}: {exc}") from exc
+ 
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -346,6 +346,10 @@
+         with self.assertRaisesRegex(ValueError, "pokeprints.json"):
+             library.refresh_metadata(self.home, self.source)
+         self.assertEqual(library.describe(self.rows()[0])["title"], "Egg parts")
++        path.write_text(r'{"notes":"\ud800"}')
++        with self.assertRaisesRegex(ValueError, "pokeprints.json"):
++            library.refresh_metadata(self.home, self.source)
++        self.assertEqual(library.describe(self.rows()[0])["title"], "Egg parts")
+         path.write_text('{"pokemon":[]}')
+         library.refresh_metadata(self.home, self.source)
+         reverted = library.describe(self.rows()[0])

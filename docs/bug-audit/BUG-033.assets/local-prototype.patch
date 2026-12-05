@@ -1,0 +1,53 @@
+--- a/catalog/web/app.js
++++ b/catalog/web/app.js
+@@ -434,7 +434,11 @@
+   const samePreview = location.hash === "#parts" && selected && activePart &&
+     selected.path === activePart.path && selected.asset === activePart.asset &&
+     selected.size === activePart.size && selected.stale === activePart.stale;
+-  if (!samePreview) currentTab();
++  if (samePreview) {
++    $("part-actions").replaceChildren(...fileActions(selected));
++  } else {
++    currentTab();
++  }
+ }
+ const id = location.pathname.split("/")[2];
+ (id ? detail(id) : library()).catch((e) => notice(e.message));
+--- a/catalog/tests/part-selection.cjs
++++ b/catalog/tests/part-selection.cjs
+@@ -1,6 +1,6 @@
+ // Run with Playwright available to Node: node tests/part-selection.cjs
+ const assert = require("node:assert/strict");
+-const { spawn } = require("node:child_process");
++const { execFileSync, spawn } = require("node:child_process");
+ const { once } = require("node:events");
+ const fs = require("node:fs/promises");
+ const os = require("node:os");
+@@ -69,7 +69,26 @@
+         duringLoad ? "5,616 triangles" : "1,728 triangles");
+       assert.equal(modelRequests, count + 1);
+     }
+-    console.log("Part selection and preview stayed in sync across both delayed saves.");
++    const count = modelRequests;
++    await page.locator("canvas").evaluate((canvas) => { canvas.dataset.original = "yes"; });
++    for (const missing of [1, 0]) {
++      // Simulate a scan changing availability in this disposable catalog.
++      execFileSync("python3", ["-c", [
++        "import sqlite3, sys",
++        "with sqlite3.connect(sys.argv[1]) as db:",
++        "    db.execute('UPDATE projects SET missing=? WHERE id=?', (int(sys.argv[2]), sys.argv[3]))",
++      ].join("\n"), path.join(home, "catalog.sqlite3"), String(missing), project.id]);
++      const title = missing ? "Missing original" : "Original restored";
++      await page.click("#edit");
++      await page.locator("[name=title]").fill(title);
++      await page.click('#editor button[type="submit"]');
++      await page.waitForFunction((title) => document.querySelector("#title").textContent === title, title);
++      assert.equal(await page.locator("#part-actions button").count(), 2);
++      assert.equal(await page.locator("#part-actions button:disabled").count(), missing ? 2 : 0);
++      assert.equal(await page.locator("canvas[data-original=yes]").count(), 1);
++      assert.equal(modelRequests, count);
++    }
++    console.log("Delayed saves preserved the selected preview and refreshed original-file actions.");
+   } finally {
+     if (browser) await browser.close();
+     server.kill();

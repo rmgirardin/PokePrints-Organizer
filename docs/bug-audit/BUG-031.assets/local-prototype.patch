@@ -1,0 +1,73 @@
+--- a/catalog/app.py
++++ b/catalog/app.py
+@@ -168,6 +168,7 @@
+         self.send_header("Cache-Control", cache_policy)
+         self.send_header("X-Content-Type-Options", "nosniff")
+         self.send_header("X-Frame-Options", "DENY")
++        self.response_started = True
+         self.end_headers()
+
+     def send_file(self, path, mime, policy):
+@@ -355,14 +356,18 @@
+             return self.respond(200, {"ok": True})
+
+     def handle_request(self, post):
++        self.response_started = False
+         try:
+             self.dispatch(post)
+-        except (BrokenPipeError, ConnectionResetError):
+-            pass
+-        except FileNotFoundError:
+-            self.respond(404, {"error": "File unavailable."})
++        except ConnectionError:
++            self.close_connection = True
+         except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
+-            self.respond(400, {"error": str(exc)})
++            if self.response_started:
++                self.close_connection = True
++            elif isinstance(exc, FileNotFoundError):
++                self.respond(404, {"error": "File unavailable."})
++            else:
++                self.respond(400, {"error": str(exc)})
+
+     def do_GET(self):
+         self.handle_request(False)
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -10,7 +10,7 @@
+ import unittest
+ from concurrent.futures import ThreadPoolExecutor
+ from contextlib import closing, contextmanager
+-from http.client import HTTPConnection
++from http.client import HTTPConnection, IncompleteRead
+ from pathlib import Path
+ from unittest.mock import patch
+
+@@ -52,6 +52,27 @@
+             finally:
+                 server.shutdown()
+                 thread.join()
++
++    def test_interrupted_transfer_ends_without_appending_an_error(self):
++        def fail_after_prefix(source, destination):
++            destination.write(b"partial")
++            raise OSError("simulated read interruption")
++
++        with (
++            patch.object(app.shutil, "copyfileobj", side_effect=fail_after_prefix),
++            self.serve() as port,
++            closing(HTTPConnection("127.0.0.1", port)) as client,
++        ):
++            client.request("GET", "/app.js")
++            response = client.getresponse()
++            self.assertEqual(response.status, 200)
++            with self.assertRaises(IncompleteRead) as error:
++                response.read()
++            self.assertEqual(error.exception.partial, b"partial")
++            client.request("GET", "/assets/" + "a" * 64 + "/stl")
++            response = client.getresponse()
++            self.assertEqual(response.status, 404)
++            self.assertIn("error", json.load(response))
+
+     def test_static_revalidation_and_model_cache_policy(self):
+         self.scan()

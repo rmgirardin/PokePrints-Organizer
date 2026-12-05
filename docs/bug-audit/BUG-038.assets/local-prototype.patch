@@ -1,0 +1,81 @@
+--- a/catalog/library.py
++++ b/catalog/library.py
+@@ -201,7 +201,7 @@
+ 
+     def visit(paths):
+         for path in paths:
+-            if path.parent == project and path.name == FILENAME:
++            if path.parent == project and path.name.casefold() == FILENAME:
+                 continue
+             st = path.lstat()
+             if direct_files is not None and not stat.S_ISREG(st.st_mode):
+@@ -289,7 +289,7 @@
+             continue
+         flat = []
+         for path in children(group):
+-            if layout == "sorted" and path.name == FILENAME:
++            if layout == "sorted" and path.name.casefold() == FILENAME:
+                 continue
+             mode = kind(path)
+             ext = path.suffix.lower()
+@@ -394,7 +394,7 @@
+         raise ValueError(error)
+     old = candidates[0]
+     delta = int(inode) - int(old["identity"].split(":", 1)[0])
+-    expected = {f["path"]: f for f in json.loads(old["files"])}
++    expected = {f["path"]: f for f in project_files(old)}
+     if expected.keys() != {f["path"] for f in files}:
+         raise ValueError(error)
+     for entry in files:
+@@ -555,8 +555,12 @@
+     return title, tags, metadata
+ 
+ 
++def project_files(row):
++    return [f for f in json.loads(row["files"]) if f["path"].casefold() != FILENAME]
++
++
+ def describe(row, detail=False):
+-    files = json.loads(row["files"])
++    files = project_files(row)
+     title, tags, metadata = project_labels(row)
+     chosen_cover = metadata.get("cover", row["cover"])
+     photos = [f for f in files if (f["mime"] or "").startswith("image/") and f["asset"]]
+--- a/catalog/app.py
++++ b/catalog/app.py
+@@ -24,6 +24,7 @@
+     matcher,
+     online,
+     pokedex,
++    project_files,
+     project_labels,
+     refresh_metadata,
+     root_identity,
+@@ -286,7 +287,7 @@
+                     self.server.home, Path(row["root"]), project_id=row["id"]
+                 )
+                 return self.respond(200, {"ok": True})
+-            files = json.loads(row["files"])
++            files = project_files(row)
+             if match[2] == "edit":
+                 db.execute("BEGIN IMMEDIATE")
+                 overrides = json.loads(
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -461,6 +461,16 @@
+         self.assertEqual(self.rows()[0]["identity"], shifted)
+         self.assertFalse(self.rows()[0]["missing"])
+ 
++    def test_sidecar_excluded_from_old_and_new_file_lists(self):
++        directory = self.source / "January 2026/Togepi Egg Display"
++        (directory / "PokePrints.json").write_text('{"notes":"Private"}')
++        self.scan()
++        row = self.rows()[0]
++        files = json.loads(row["files"])
++        self.assertFalse(any(f["path"].lower() == "pokeprints.json" for f in files))
++        row["files"] = json.dumps(files + [dict(files[0], path="PokePrints.json")])
++        self.assertEqual(len(library.describe(row, True)["files"]), len(files))
++
+     def test_reload_metadata_via_project_editor(self):
+         self.scan()
+         (row,) = self.rows()

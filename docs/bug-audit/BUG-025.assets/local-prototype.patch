@@ -1,0 +1,51 @@
+--- a/catalog/library.py
++++ b/catalog/library.py
+@@ -338,6 +365,7 @@
+                 for key in candidates:
+                     if re.fullmatch("[0-9a-f]{64}", key):
+                         (cache / key).unlink(missing_ok=True)
++                        (home / "thumbnails" / (key + ".jpg")).unlink(missing_ok=True)
+
+
+ def scan_source(db, cache, root, layout, identity, candidates):
+--- a/catalog/app.py
++++ b/catalog/app.py
+@@ -169,6 +181,9 @@
+                         timeout=30,
+                     )
+                     output.replace(thumb)
++                    if not original.is_file():
++                        thumb.unlink(missing_ok=True)
++                        return self.respond(404, {"error": "Photo unavailable."})
+             return self.send_file(
+                 thumb, "image/jpeg", "private, max-age=31536000, immutable"
+             )
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -64,6 +64,26 @@
+             self.assertEqual([p["title"] for p in selected], ["Togepi Egg Display"])
+             self.assertNotIn("files", selected[0])
+             self.assertEqual(app.browse(db, "", "")["projects"][0]["title"], "Unknown")
++
++    def test_thumbnail_retained_until_last_photo_reference_is_removed(self):
++        project = self.source / "January 2026" / "Other"
++        project.mkdir()
++        original = next(self.source.rglob("*.jpg"))
++        duplicate = project / "duplicate.jpg"
++        shutil.copyfile(original, duplicate)
++        self.scan()
++        row = next(r for r in self.rows() if r["folder"].endswith("/Other"))
++        key = json.loads(row["files"])[0]["asset"]
++        thumb = self.home / "thumbnails" / (key + ".jpg")
++        thumb.parent.mkdir()
++        thumb.touch()
++        original.unlink()
++        self.scan()
++        self.assertTrue(thumb.is_file())
++        duplicate.unlink()
++        self.scan()
++        self.assertFalse(thumb.exists())
++        self.assertFalse((self.home / "assets" / key).exists())
+
+     def test_rescan_reuses_assets_and_retains_corrections(self):
+         self.scan()
