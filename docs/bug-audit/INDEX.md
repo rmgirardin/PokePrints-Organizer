@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-04
-Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 2 · Closed: 9
+Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 0 · Closed: 11
 
 ## Remaining areas from latest audit
 
@@ -50,8 +50,7 @@ Entire project. No audit performed yet.
 
 Verified, but not yet signed by 2 distinct verifiers.
 
-- BUG-034 [P2 · Verified · 1/2 codex] Interrupted initialization leaves an unreadable metadata file — A failed template write blocks subsequent imports and initialization until the partial file is removed by hand. — `catalog/library.py`
-- BUG-035 [P2 · Verified · 1/2 codex] Metadata refresh can clear a correction when a project moves — A folder change during reload can remove a cached correction. During initialization a later replaced folder can also leave earlier templates written before validation fails. — `catalog/library.py`
+(none)
 
 ## Closed
 
@@ -63,4 +62,6 @@ Verified, but not yet signed by 2 distinct verifiers.
 - BUG-031 [P2 · Verified · 2/2 codex,claude] A failed asset stream can write a second HTTP response — An I/O failure after a successful response header can append an error response to the partial file. — `catalog/app.py`
 - BUG-032 [P2 · Verified · 2/2 codex,claude] A delayed save can label the preview with the wrong part — Changing components while a saved edit refreshes the project can make the dropdown name a different part than the rendered model. — `catalog/web/app.js`
 - BUG-033 [P2 · Verified · 2/2 codex,claude] A cached model keeps outdated original-file actions after a save — The browser can offer to open or reveal a missing original while its cached model remains visible. — `catalog/web/app.js`
+- BUG-034 [P2 · Verified · 2/2 codex,claude] Interrupted initialization leaves an unreadable metadata file — A failed template write blocks subsequent imports and initialization until the partial file is removed by hand. — `catalog/library.py`
+- BUG-035 [P2 · Verified · 2/2 codex,claude] Metadata refresh can clear a correction when a project moves — A folder change during reload can remove a cached correction. During initialization a later replaced folder can also leave earlier templates written before validation fails. — `catalog/library.py`
 - BUG-025 [P3 · Verified · 2/2 codex,claude] Rescanning a removed photo leaves its thumbnail on the Mac — A project photo removed during a successful rescan can leave a smaller local copy after the catalog releases the full-size photo. — `catalog/library.py`, `catalog/app.py`
