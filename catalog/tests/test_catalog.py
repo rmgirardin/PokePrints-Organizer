@@ -412,6 +412,44 @@ class CatalogTest(unittest.TestCase):
             (draft,) = directory.glob(".pokeprints-*.tmp")
             self.assertEqual(json.loads(draft.read_text()), template)
 
+    @unittest.skipUnless(sys.platform == "darwin", "macOS volume capability")
+    def test_smb_lost_create_reply_keeps_complete_recovery_draft(self):
+        import os
+
+        self.scan()
+        (row,) = self.rows()
+        directory = self.source / row["folder"]
+        with closing(library.connect(self.home)) as db, db:
+            db.execute("UPDATE projects SET title='Saved title'")
+        real_open = os.open
+
+        def lose_create_reply(path, flags, *args, **kwargs):
+            fd = real_open(path, flags, *args, **kwargs)
+            if path == "pokeprints.json" and flags & os.O_CREAT:
+                os.close(fd)
+                raise OSError(errno.EIO, "Lost create reply")
+            return fd
+
+        with (
+            patch("metadata.ctypes.CDLL") as libc,
+            patch("metadata.ctypes.get_errno", return_value=errno.ENOTSUP),
+            patch("metadata.os.open", side_effect=lose_create_reply),
+            self.assertRaises(OSError) as failure,
+        ):
+            libc.return_value.renameatx_np.return_value = -1
+            library.refresh_metadata(self.home, self.source, True)
+
+        sidecar = directory / "pokeprints.json"
+        self.assertEqual(sidecar.read_bytes(), b"")
+        (draft,) = directory.glob(".pokeprints-*.tmp")
+        self.assertEqual(json.loads(draft.read_bytes())["title"], "Saved title")
+        self.assertEqual(failure.exception.errno, errno.EIO)
+        self.assertEqual(failure.exception.filename, str(sidecar))
+        self.assertIn(draft.name, str(failure.exception))
+        self.assertEqual(
+            json.loads(self.rows()[0]["metadata"]), {"title": "Saved title"}
+        )
+
     def test_disconnect_preserves_metadata_recovery_message_and_reservation(self):
         import os
 

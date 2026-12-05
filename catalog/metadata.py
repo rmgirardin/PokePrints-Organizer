@@ -107,18 +107,24 @@ def initialize_metadata(directory_fd, template):
                 directory_fd, os.fsencode(name), directory_fd, os.fsencode(FILENAME), 4
             ):
                 error = ctypes.get_errno()
+                if error == errno.EEXIST:
+                    return False
                 if error != errno.ENOTSUP:
                     raise OSError(error, os.strerror(error), FILENAME)
-                # Some SMB shares support exclusive creation only. Keep the
-                # complete draft if the new file cannot be written and synced.
-                target = os.open(
-                    FILENAME,
-                    os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-                    0o666,
-                    dir_fd=directory_fd,
-                )
+                # SMB may create the destination and lose its reply. The synced
+                # draft remains recoverable until publication is confirmed.
                 keep_draft = True
                 try:
+                    try:
+                        target = os.open(
+                            FILENAME,
+                            os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                            0o666,
+                            dir_fd=directory_fd,
+                        )
+                    except FileExistsError:
+                        keep_draft = False
+                        return False
                     with os.fdopen(target, "wb", buffering=0) as stream:
                         if stream.write(content) != len(content):
                             raise OSError(errno.EIO, "Incomplete metadata write")
@@ -130,10 +136,13 @@ def initialize_metadata(directory_fd, template):
                     ) from exc
                 keep_draft = False
         else:
-            os.link(name, FILENAME, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
+            try:
+                os.link(
+                    name, FILENAME, src_dir_fd=directory_fd, dst_dir_fd=directory_fd
+                )
+            except FileExistsError:
+                return False
         return True
-    except FileExistsError:
-        return False
     finally:
         if not keep_draft:
             try:
