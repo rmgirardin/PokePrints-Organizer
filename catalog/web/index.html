@@ -4,20 +4,22 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="color-scheme" content="light" />
-    <title>PokePrints · Local catalog</title>
+    <base href="/">
+    <meta name="robots" content="noindex,nofollow" />
+    <title>PokePrints</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="style.css" />
     <script type="importmap">
       { "imports": { "three": "/vendor/three.module.js" } }
     </script>
-    <script type="module" src="/app.js"></script>
-    <script defer src="/switch.js"></script>
+    <script type="module" src="app.js"></script>
+    <script defer src="switch.js"></script>
   </head>
   <body>
     <header>
-      <a class="brand" href="/"
+      <a class="brand" href="./"
         ><span class="mark" aria-hidden="true"></span>PokePrints</a
-      ><span>Local catalog</span>
+      ><span id="catalog-mode"></span>
     </header>
     <main>
       <p id="notice" role="status" hidden></p>
@@ -43,7 +45,8 @@
         <a id="project-back" class="back" href="/">← Pokémon</a>
         <div class="heading">
           <h1 id="title"></h1>
-          <button id="edit">Edit project</button>
+          <a id="handoff" hidden>Open on this Mac</a>
+          <button id="edit" hidden>Edit project</button>
         </div>
         <p class="meta" id="project-meta"></p>
         <p class="meta" id="location"></p>

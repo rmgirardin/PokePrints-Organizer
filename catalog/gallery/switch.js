@@ -1,5 +1,5 @@
 // Only visits that started at the family gallery follow the NAS connection.
-(() => {
+(async () => {
   const gallery = "https://girard.in/tools/pokeprints/";
   const local = "http://127.0.0.1:8765";
   const remote = location.href.startsWith(gallery);
@@ -14,10 +14,13 @@
   if (remote && location.pathname === "/tools/pokeprints/") {
     const returned = location.hash.match(new RegExp("^#project=(" + uuid + "(?:/" + memberKey + ")?)$"));
     if (returned) {
-      const card = document.querySelector('a.card[href$="/' + returned[1] + '/"]');
-      if (card) return location.replace(card.href);
-      const extra = JSON.parse(document.querySelector(".cards")?.dataset.extraPaths || "[]");
-      if (extra.includes(returned[1])) return location.replace(gallery + "projects/" + returned[1] + "/");
+      try {
+        const response = await fetch(new URL("catalog.json", gallery));
+        const { paths } = await response.json();
+        if (paths.includes(returned[1])) {
+          return location.replace(gallery + "projects/" + returned[1] + "/" + location.search);
+        }
+      } catch { return; }
       history.replaceState(null, "", location.pathname);
     }
   }
@@ -33,7 +36,12 @@
   let failures = 0;
   function returnToGallery() {
     if (following && !document.hidden && document.querySelector("#editor")?.hidden) {
-      location.replace(gallery + (id ? "#project=" + id + (member ? "/" + encodeURIComponent(member) : "") : ""));
+      const url = new URL(gallery);
+      const localParams = new URLSearchParams(location.search);
+      for (const key of ["pokemon", "q"]) {
+        if (localParams.has(key)) url.searchParams.set(key, localParams.get(key));
+      }
+      location.replace(url.href + (id ? "#project=" + id + (member ? "/" + encodeURIComponent(member) : "") : ""));
     }
   }
   async function check() {
@@ -59,8 +67,10 @@
         const target = new URL(id ? "/projects/" + id : "/", local);
         target.searchParams.set("gallery", "1");
         if (member) target.searchParams.set("member", member);
-        const focus = new URLSearchParams(location.search).get("pokemon");
-        if (focus) target.searchParams.set("pokemon", focus);
+        const galleryParams = new URLSearchParams(location.search);
+        for (const key of ["pokemon", "q"]) {
+          if (galleryParams.has(key)) target.searchParams.set(key, galleryParams.get(key));
+        }
         if (id) target.hash = "parts";
         location.replace(target);
       } else if (ready === false) {

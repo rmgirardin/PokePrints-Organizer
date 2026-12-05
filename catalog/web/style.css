@@ -113,7 +113,7 @@ h1 {
   height: 60px;
 }
 .sprite {
-  background-image: url("/pokemon-icons.webp");
+  background-image: url("pokemon-icons.webp");
   background-size: 960px auto;
   background-repeat: no-repeat;
   image-rendering: pixelated;

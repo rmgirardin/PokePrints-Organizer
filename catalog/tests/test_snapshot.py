@@ -1,13 +1,11 @@
 import hashlib
 import json
-import re
 import shutil
 import sqlite3
 import sys
 import tempfile
 import unittest
 from contextlib import closing
-from html import unescape
 from pathlib import Path
 
 from library import HERE, refresh_metadata, scan
@@ -37,22 +35,26 @@ class SnapshotTest(unittest.TestCase):
             )
         snapshot = export_gallery(self.home)
         site = snapshot / "public/tools/pokeprints"
-        detail = (site / "projects" / project_id / "index.html").read_text()
-        for html in (detail, (site / "index.html").read_text()):
-            self.assertIn('src="/tools/pokeprints/switch.js"', html)
-        self.assertIn("connect-src http://127.0.0.1:8765/api/gallery-ready;", (snapshot / "public/_headers").read_text())
-        self.assertIn("Egg &amp; stand", detail)
-        self.assertIn(f"http://127.0.0.1:8765/projects/{project_id}#parts", detail)
-        self.assertIn("Parts/01 - Egg.stl", detail)
-        self.assertLess(
-            detail.index("Photos/Separate parts.jpg"), detail.index("Photos/Cover.jpg")
-        )
-        self.assertNotIn(str(self.root), detail)
+        project_page = site / "projects" / project_id
+        detail = json.loads((project_page / "project.json").read_text())
+        source = (HERE / "web/index.html").read_text()
+        for page in (site, project_page):
+            self.assertEqual((page / "index.html").read_text(), source.replace(
+                '<base href="/">', '<base href="/tools/pokeprints/">'))
+        for name in ("style.css", "pokemon-icons.webp", "app.js", "snapshot-data.js"):
+            self.assertEqual((site / name).read_bytes(), (HERE / "web" / name).read_bytes())
+        self.assertIn("connect-src 'self' http://127.0.0.1:8765/api/gallery-ready;",
+                      (snapshot / "public/_headers").read_text())
+        self.assertEqual(detail["title"], "Egg & stand")
+        self.assertEqual(detail["coverPath"], "Photos/Separate parts.jpg")
+        model = next(f for f in detail["files"] if f["path"] == "Parts/01 - Egg.stl")
+        self.assertNotIn("asset", model)
+        for field in ("notes", "root", "folder", "metadataFields", "chosenCover"):
+            self.assertNotIn(field, detail)
         files = [p for p in site.rglob("*") if p.is_file()]
-        self.assertEqual(
-            sorted(p.suffix for p in files),
-            [".css", ".html", ".html", ".jpg", ".jpg", ".js", ".js"],
-        )
+        self.assertEqual(set(p.suffix for p in files), {".css", ".html", ".jpg", ".js", ".json", ".webp"})
+        for f in site.rglob("*.json"):
+            self.assertNotIn(str(self.root), f.read_text())
         local_hashes = {f["asset"] for f in json.loads(raw_files)}
         self.assertFalse(
             any(
@@ -92,21 +94,18 @@ class SnapshotTest(unittest.TestCase):
         )
         refresh_metadata(self.home, self.source)
         site = export_gallery(self.home) / "public/tools/pokeprints"
-        index = (site / "index.html").read_text()
+        index = json.loads((site / "catalog.json").read_text())
+        self.assertEqual({e["title"] for e in index["entries"]}, {"Holiday Egg", "Holiday Stand"})
         parent = next((site / "projects").iterdir())
-        egg = (parent / "egg/index.html").read_text()
-        stand = (parent / "stand/index.html").read_text()
-        self.assertIn("Holiday Egg", index)
-        self.assertIn("Holiday Stand", index)
-        self.assertIn("Related", egg)
-        self.assertIn(f"{parent.name}/stand/", egg)
-        self.assertIn("?member=egg#parts", egg)
-        self.assertIn(parent.name, json.loads(unescape(re.search(r'data-extra-paths="([^"]*)"', index)[1])))
-        self.assertIn("<h2>Clay</h2>", egg)
-        self.assertNotIn("Parts/02", egg)
-        self.assertIn("Collection photo", stand)
-        self.assertIn("<h2>Full renders</h2>", stand)
-        self.assertIn("In this collection", (parent / "index.html").read_text())
+        self.assertEqual(set(index["paths"]), {parent.name, parent.name + "/egg", parent.name + "/stand"})
+        egg = json.loads((parent / "egg/project.json").read_text())
+        stand = json.loads((parent / "stand/project.json").read_text())
+        self.assertEqual(egg["member"], "egg")
+        self.assertEqual(egg["photos"][photo]["category"], "Clay")
+        self.assertNotIn("Parts/02 - Shell stand.stl", [f["path"] for f in egg["files"]])
+        self.assertEqual([f["path"] for f in stand["sharedPhotos"]], [group])
+        self.assertEqual(stand["photos"][group]["category"], "Full renders")
+        self.assertEqual({m["key"] for m in egg["members"]}, {"egg", "stand"})
 
     def test_previous_release_and_failed_export(self):
         first = export_gallery(self.home)
@@ -128,7 +127,7 @@ class SnapshotTest(unittest.TestCase):
             export_gallery(self.home)
         self.assertEqual(set(first.parent.iterdir()), {first, second, third})
 
-    def test_species_picker_groups_each_project_using_its_saved_labels(self):
+    def test_species_index_groups_each_project_using_its_saved_labels(self):
         month = self.source / "January 2026"
         (month / "Togepi Egg Display/pokeprints.json").write_text(
             json.dumps({"pokemon": ["Togepi", "NidoranF", "Nidoran♀", "Egg & stand"]})
@@ -139,24 +138,13 @@ class SnapshotTest(unittest.TestCase):
         self.source.rename(self.root / "Offline")
 
         site = export_gallery(self.home) / "public/tools/pokeprints"
-        page = (site / "index.html").read_text()
-        options = re.findall(r'<option value="([^"]*)">([^<]*)</option>', page)
-        self.assertEqual(
-            options,
-            [
-                ("egg stand", "Egg &amp; stand"),
-                ("nidoran f", "Nidoran-F"),
-                ("togepi", "Togepi"),
-                ("", "Unassigned"),
-            ],
-        )
-        aliases = json.loads(unescape(re.search(r'data-aliases="([^"]*)"', page)[1]))
-        self.assertEqual(aliases["nidoranf"], "nidoran f")
-        cards = [
-            json.loads(unescape(value))
-            for value in re.findall(r'data-pokemon="([^"]*)"', page)
-        ]
-        self.assertEqual(cards, [["togepi", "nidoran f", "egg stand"], [""]])
+        index = json.loads((site / "catalog.json").read_text())
+        self.assertEqual([(g["key"], g["name"]) for g in index["groups"]], [
+            ("egg stand", "Egg & stand"), ("nidoran f", "Nidoran-F"), ("togepi", "Togepi"), ("", "Unassigned"),
+        ])
+        self.assertEqual(next(g for g in index["groups"] if g["key"] == "togepi")["number"], 175)
+        self.assertEqual(index["aliases"]["nidoranf"], "nidoran f")
+        self.assertEqual([p["groups"] for p in index["entries"]], [["togepi", "nidoran f", "egg stand"], [""]])
 
     def test_snapshot_uses_file_corrections_and_omits_private_notes(self):
         sidecar = self.source / "January 2026/Togepi Egg Display/pokeprints.json"
@@ -167,7 +155,7 @@ class SnapshotTest(unittest.TestCase):
         self.source.rename(self.root / "Offline")
         snapshot = export_gallery(self.home)
         detail = next(
-            (snapshot / "public/tools/pokeprints/projects").glob("*/index.html")
+            (snapshot / "public/tools/pokeprints/projects").glob("*/project.json")
         ).read_text()
         self.assertIn("Corrected sculpt", detail)
         self.assertIn("Cleffa", detail)

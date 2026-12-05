@@ -11,9 +11,22 @@ let project,
   modelDownload,
   requestedPart,
   loadNumber = 0;
+const base = new URL(document.baseURI);
+const published = base.pathname !== "/";
+const route = location.pathname.slice(base.pathname.length).split("/");
+const projectId = route[0] === "projects" ? route[1] : null;
+const member = (published && route[2]) || new URLSearchParams(location.search).get("member");
+function projectUrl(id, key, query) {
+  const url = new URL("projects/" + encodeURIComponent(id), base);
+  url.search = query;
+  url.searchParams.delete("member");
+  if (published) url.pathname += key ? "/" + encodeURIComponent(key) + "/" : "/";
+  else if (key) url.searchParams.set("member", key);
+  return url;
+}
 const endpoint = (id) => "/api/projects/" + encodeURIComponent(id);
 const asset = (f) =>
-  "/assets/" + f.asset + "/" + f.path.split(".").pop().toLowerCase();
+  published ? new URL("photos/" + f.asset + ".jpg", base).href : "/assets/" + f.asset + "/" + f.path.split(".").pop().toLowerCase();
 const format = new Intl.NumberFormat();
 function notice(message = "") {
   $("notice").textContent = message;
@@ -36,7 +49,7 @@ async function request(url, data, signal) {
 const params = new URLSearchParams(location.search);
 const group = params.get("pokemon");
 function browseUrl(pokemon, query) {
-  const url = new URL("/", location.origin);
+  const url = new URL(base);
   if (params.get("gallery") === "1") url.searchParams.set("gallery", "1");
   if (pokemon !== null) url.searchParams.set("pokemon", pokemon);
   if (query) url.searchParams.set("q", query);
@@ -48,6 +61,7 @@ function countLabel(count, noun) {
 function thumbnail(img, file) {
   img.loading = "lazy";
   img.decoding = "async";
+  if (published) { img.src = asset(file); return; }
   img.onerror = () => {
     img.onerror = null;
     img.src = asset(file);
@@ -73,10 +87,7 @@ function speciesCard(g, query) {
 }
 function projectCard(p, query) {
   const card = node("a", undefined, "card");
-  const url = new URL("/projects/" + p.id, location.origin);
-  url.search = browseUrl(group, query).search;
-  if (p.member) url.searchParams.set("member", p.member);
-  card.href = url;
+  card.href = projectUrl(p.id, p.member, browseUrl(group, query).search);
   if (p.cover) {
     const img = node("img");
     img.alt = "";
@@ -118,11 +129,9 @@ async function library() {
     const url = browseUrl(group, query);
     history.replaceState(null, "", url);
     try {
-      const data = await request(
-        "/api/browse" + url.search,
-        undefined,
-        controller.signal,
-      );
+      const data = published
+        ? await (await import("./snapshot-data.js")).browseSnapshot(group, query)
+        : await request("/api/browse" + url.search, undefined, controller.signal);
       if (controller.signal.aborted) return;
       const entries = data.groups || data.projects;
       if (group !== null) {
@@ -298,6 +307,7 @@ async function partChanged(explicit = false) {
   }
 }
 function fileActions(f) {
+  if (published) return [];
   const buttons = [];
   for (const [action, title] of [
     ["open", "Open file"],
@@ -354,7 +364,7 @@ function showFiles() {
           " bytes" +
           (f.stale
             ? " · Last saved preview"
-            : f.mime && !f.asset
+            : !published && f.mime && !f.asset
               ? " · Preview unavailable offline"
               : ""),
       ),
@@ -392,9 +402,9 @@ function tab(name) {
   }
 }
 async function detail(id) {
-  const member = params.get("member");
-  const refreshed = await request(endpoint(id) + "?cached=1" +
-    (member ? "&member=" + encodeURIComponent(member) : ""));
+  const refreshed = published
+    ? await request(new URL("project.json", projectUrl(id, member, "")))
+    : await request(endpoint(id) + "?cached=1" + (member ? "&member=" + encodeURIComponent(member) : ""));
   const previousPart = project?.id === id ? $("part").value : "";
   project = refreshed;
   $("project-back").href = browseUrl(group, params.get("q"));
@@ -405,11 +415,12 @@ async function detail(id) {
   $("project-meta").textContent = [
     project.collection,
     ...project.tags,
-    ...project.keywords,
+    ...(project.keywords || []),
     project.fileCount + " files",
     stls.length + " STL files",
   ].filter(Boolean).join(" · ");
-  $("location").textContent =
+  $("location").hidden = published;
+  if (!published) $("location").textContent =
     (project.missing ? "Missing from last scan" : "Cached inventory") +
     " · " +
     project.root +
@@ -426,15 +437,18 @@ async function detail(id) {
   const related = $("related");
   related.hidden = !project.members.length;
   related.replaceChildren();
-  $("edit").hidden = Boolean(member);
+  $("edit").hidden = published || Boolean(member);
+  document.querySelector('[data-tab="parts"]').hidden = published;
+  if (published && /Macintosh/.test(navigator.userAgent) && !navigator.maxTouchPoints) {
+    const target = new URL("/projects/" + id, "http://127.0.0.1:8765");
+    target.search = browseUrl(group, params.get("q")).search;
+    if (member) target.searchParams.set("member", member);
+    target.hash = "parts";
+    $("handoff").href = target;
+    $("handoff").hidden = false;
+  }
   if (project.members.length) {
-    const urlFor = (key) => {
-      const url = new URL(location.href);
-      url.hash = "";
-      if (key) url.searchParams.set("member", key);
-      else url.searchParams.delete("member");
-      return url;
-    };
+    const urlFor = key => projectUrl(id, key, location.search);
     const siblings = project.members.filter((m) => m.key !== member);
     function addSection(title, entries) {
       if (!entries.length) return;
@@ -470,6 +484,30 @@ async function detail(id) {
       }
     }
   }
+  if (!published) configureEditor();
+  for (const b of $("tabs").children)
+    b.onclick = () => {
+      location.hash = b.dataset.tab;
+    };
+  const currentTab = () =>
+    tab(
+      (location.hash === "#files" || (!published && location.hash === "#parts"))
+        ? location.hash.slice(1)
+        : "photos",
+    );
+  window.onhashchange = currentTab;
+  const selected = stls.find(f => f.path === $("part").value);
+  const samePreview = location.hash === "#parts" && selected && activePart &&
+    selected.path === activePart.path && selected.asset === activePart.asset &&
+    selected.size === activePart.size && selected.stale === activePart.stale;
+  if (samePreview) {
+    $("part-actions").replaceChildren(...fileActions(selected));
+  } else {
+    currentTab();
+  }
+}
+function configureEditor() {
+  const id = project.id;
   const form = $("editor");
   $("project-notes").textContent = project.notes || "";
   $("project-notes").hidden = !project.notes;
@@ -548,27 +586,7 @@ async function detail(id) {
       notice(e.message);
     }
   };
-  for (const b of $("tabs").children)
-    b.onclick = () => {
-      location.hash = b.dataset.tab;
-    };
-  const currentTab = () =>
-    tab(
-      ["parts", "files"].includes(location.hash.slice(1))
-        ? location.hash.slice(1)
-        : "photos",
-    );
-  window.onhashchange = currentTab;
-  const selected = stls.find(f => f.path === $("part").value);
-  const samePreview = location.hash === "#parts" && selected && activePart &&
-    selected.path === activePart.path && selected.asset === activePart.asset &&
-    selected.size === activePart.size && selected.stale === activePart.stale;
-  if (samePreview) {
-    $("part-actions").replaceChildren(...fileActions(selected));
-  } else {
-    currentTab();
-  }
 }
-const id = location.pathname.split("/")[2];
+$("catalog-mode").textContent = published ? "Photo catalog" : "Local catalog";
 document.querySelector(".brand").href = browseUrl(null, "");
-(id ? detail(id) : library()).catch((e) => notice(e.message));
+(projectId ? detail(projectId) : library()).catch((e) => notice(e.message));

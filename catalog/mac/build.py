@@ -47,6 +47,7 @@ def build(destination):
             "metadata.py",
             "snapshot.py",
             "node_modules/three/LICENSE",
+            "web/snapshot-data.js",
             *(path for path, _ in STATIC.values()),
         ):
             target = runtime / name
@@ -61,8 +62,8 @@ def build(destination):
         info.update(
             CFBundleIdentifier="local.pokeprints.catalog",
             CFBundleName="PokePrints",
-            CFBundleShortVersionString="1.1.1",
-            CFBundleVersion="6",
+            CFBundleShortVersionString="1.1.2",
+            CFBundleVersion="7",
             LSUIElement=True,
         )
         plist.write_bytes(plistlib.dumps(info))

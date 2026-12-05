@@ -81,38 +81,26 @@ test("touch devices and direct Mac visits do not probe the NAS", async () => {
   }
 });
 
-test("species and text filters intersect, including canonical keys and unassigned", () => {
-  const cards = [
-    { href: "https://example.test/projects/display/", textContent: "Display · Nidoran-F · Mr Mime · Type Null", dataset: { pokemon: '["nidoran f","mr mime","type null"]' } },
-    { href: "https://example.test/projects/stand/", textContent: "Spare stand", dataset: { pokemon: '[""]' } },
-  ];
-  let filter;
-  const search = { value: "Nidoran F", addEventListener(_, cb) { filter = cb; } };
-  const pokemon = { dataset: { aliases: '{"nidoranf":"nidoran f"}' }, selectedIndex: 0, options: [
-    { value: "All Pokémon", text: "All Pokémon" },
-    { value: "nidoran f", text: "Nidoran-F" }, { value: "mr mime", text: "Mr Mime" },
-    { value: "type null", text: "Type Null" }, { value: "", text: "Unassigned" },
-  ], addEventListener() {} };
-  const empty = {};
-  const controls = { "#search": search, "#pokemon": pokemon, "#no-matches": empty };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../gallery/browse.js"), "utf8"), {
-    URL, URLSearchParams, location: new URL("https://example.test/"),
-    document: { querySelector: s => controls[s], querySelectorAll: () => cards },
-    window: { addEventListener() {} },
-  });
-  for (const spelling of ["Nidoran F", "Nidoran♀", "NidoranF", "Nidoran - F", "Mr. Mime", "Type: Null"]) {
-    search.value = spelling;
-    filter();
-    assert.deepEqual(cards.map(c => c.hidden), [false, true], spelling);
-    assert.ok(new URL(cards[0].href).searchParams.get("pokemon"), spelling);
+test("snapshot search returns sprite groups and projects with the local browse shape", async () => {
+  const code = fs.readFileSync(path.join(__dirname, "../web/snapshot-data.js"), "utf8");
+  const { browseSnapshot } = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
+  const group = { key: "nidoran f", name: "Nidoran-F", number: 29 };
+  const entry = { title: "Display", groups: [group.key], search: "display nidoran f mr mime" };
+  const previous = global.fetch;
+  global.document = { baseURI: gallery };
+  global.fetch = async () => ({ ok: true, json: async () => ({
+    entries: [entry], groups: [group], aliases: { nidoranf: group.key },
+  }) });
+  try {
+    for (const q of ["NidoranF", "Nidoran♀", "Nidoran - F", "Mr. Mime"]) {
+      assert.deepEqual(await browseSnapshot(null, q), { groups: [{ ...group, count: 1 }] });
+      assert.deepEqual(await browseSnapshot(group.key, q), { name: group.name, projects: [entry] });
+    }
+    assert.deepEqual(await browseSnapshot(null, "absent"), { groups: [] });
+  } finally {
+    global.fetch = previous;
+    delete global.document;
   }
-  pokemon.selectedIndex = 4;
-  pokemon.value = "";
-  filter();
-  assert.equal(empty.hidden, false);
-  search.value = "";
-  filter();
-  assert.deepEqual(cards.map(c => c.hidden), [true, false]);
 });
 
 test("busy mount checks do not eject a followed tab", async () => {
