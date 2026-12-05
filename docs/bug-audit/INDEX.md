@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-04
-Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 2 · Closed: 20
+Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 0 · Closed: 22
 
 ## Remaining areas from latest audit
 
@@ -50,12 +50,12 @@ Entire project. No audit performed yet.
 
 Verified, but not yet signed by 2 distinct verifiers.
 
-- BUG-045 [P1 · Verified · 1/2 codex] PhotoVault cannot create project metadata templates — Initial setup fails before it can carry a saved correction into a new project metadata file. — `catalog/metadata.py`
-- BUG-046 [P2 · Verified · 1/2 codex] Pre-supported slicer projects have no Open file action — Opening a CHITUBOX or Lychee original required an extra Finder round trip for files already in the project inventory. — `catalog/app.py`
+(none)
 
 ## Closed
 
 - BUG-037 [P1 · Verified · 3/2 codex,claude,gemini] A network drive inode change can split an entire catalog into duplicate projects — After a network remount, a full scan can allocate new IDs to existing projects and strand browser corrections and published links on missing entries. — `catalog/library.py`
+- BUG-045 [P1 · Verified · 3/2 codex,claude,gemini] PhotoVault cannot create project metadata templates — Initial setup fails before it can carry a saved correction into a new project metadata file. — `catalog/metadata.py`
 - BUG-026 [P2 · Verified · 2/2 codex,claude] Existing archive projects are missing from their Pokémon groups — Nine existing projects appeared under Unassigned. Searching the local catalog for Suicune did not return either Suicine model. — `catalog/library.py`
 - BUG-027 [P2 · Verified · 2/2 codex,claude] Saved species aliases split projects across duplicate groups — Editing a tag to NidoranF hides the project from its canonical group. — `catalog/app.py`
 - BUG-028 [P2 · Verified · 2/2 codex,claude] Viewer code downloads again on each project visit — Every new Parts page transferred the 2.2 MB viewer. Chromium also kept a second browser-cached copy of a 100 MB model. — `catalog/app.py`
@@ -71,6 +71,7 @@ Verified, but not yet signed by 2 distinct verifiers.
 - BUG-042 [P2 · Verified · 3/2 codex,claude,gemini] Metadata reload cannot explain a disconnected drive or moved folder — The editor reports a generic missing file for a disconnected drive or moved project, hiding how to recover its corrections. — `catalog/library.py`
 - BUG-043 [P2 · Verified · 3/2 codex,claude,gemini] Reloading a hand-edited correction can silently ignore it — A misspelled field can clear a prior correction while reload reports success. A valid photo entered with a ./ prefix can silently fall back to another cover. — `catalog/metadata.py`
 - BUG-044 [P2 · Verified · 3/2 codex,claude,gemini] A locked title can prevent saving an unrelated browser correction — A multiline portable title can block saving an editable species correction with a false conflict. — `catalog/web/app.js`
+- BUG-046 [P2 · Verified · 3/2 codex,claude,gemini] Pre-supported slicer projects have no Open file action — Opening a CHITUBOX or Lychee original required an extra Finder round trip for files already in the project inventory. — `catalog/app.py`
 - BUG-025 [P3 · Verified · 2/2 codex,claude] Rescanning a removed photo leaves its thumbnail on the Mac — A project photo removed during a successful rescan can leave a smaller local copy after the catalog releases the full-size photo. — `catalog/library.py`, `catalog/app.py`
 - BUG-038 [P3 · Verified · 3/2 codex,claude,gemini] The private metadata file can appear in a published inventory — The gallery can list the metadata filename and size as project content, including when exporting an older cached inventory. — `catalog/library.py`
 - BUG-039 [P3 · Verified · 3/2 codex,claude,gemini] Invalid Unicode in a correction can hide which file needs repair — During a bulk import the error can omit the path of the metadata file preventing updates. — `catalog/metadata.py`
