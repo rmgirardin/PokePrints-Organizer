@@ -53,6 +53,18 @@ class CatalogTest(unittest.TestCase):
                 server.shutdown()
                 thread.join()
 
+    def test_launcher_recognizes_only_the_personal_catalog(self):
+        with self.serve() as port, closing(HTTPConnection("127.0.0.1", port)) as client:
+            for home, personal in ((self.base / "personal", False), (self.home, True)):
+                with patch.object(app, "DEFAULT_HOME", home):
+                    client.request("GET", "/api/status")
+                    response = client.getresponse()
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(
+                        json.load(response),
+                        {"application": "PokePrints", "personal": personal},
+                    )
+
     def test_interrupted_transfer_ends_without_appending_an_error(self):
         def fail_after_prefix(source, destination):
             destination.write(b"partial")

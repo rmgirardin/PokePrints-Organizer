@@ -8,6 +8,18 @@
 
 Browse project photos, inspect the original file tree, and rotate individual STL models in a local browser. The catalog scans sources read-only and caches photos and full-detail STL previews on your Mac. It runs independently of the older organizer scripts.
 
+On your Mac, open **PokePrints** in your home **Applications** folder. You can drag the app to the Dock. It opens the personal catalog in your default browser and starts the local server when needed. PhotoVault can be disconnected. The first time you use **Show in Finder** or **Open file** on PhotoVault, allow PokePrints to access network volumes when macOS asks.
+
+To build the Mac launcher from a fresh checkout, install the Xcode Command Line Tools (for `/usr/bin/python3`) and npm, then run:
+
+```bash
+cd catalog
+npm ci
+/usr/bin/python3 mac/build.py "$HOME/Applications/PokePrints.app"
+```
+
+The app includes the catalog code, Pokémon data and 3D viewer. Its data lives separately in `~/Library/Application Support/PokePrints/`. For an upgrade, build to a new location, stop the existing personal server, then replace the previous app in Finder.
+
 From the repository root, use Python 3.9 or later and npm to start the two-part Togepi sample:
 
 ```bash
@@ -35,7 +47,22 @@ Catalog data lives in `~/Library/Application Support/PokePrints/`. Use `python3 
 
 If a drive remounts at a different path, use its original mount path to keep existing project links. If metadata reload reports a changed project after an SMB remount, run a normal scan. It can reconnect the existing ID when the directory birth time, file paths, sizes, timestamps, cached content hashes and inode changes agree for the previously recorded files, including at least one cached content hash. Extra files can be added between scans. An ambiguous match gets a separate entry and the prior ID retains its corrections. Cache size follows the full-size photos and STLs you scan.
 
-The prototype supports STL inspection. Other formats such as 3MF appear in the inventory.
+The local catalog supports STL inspection. Other formats such as 3MF appear in the inventory.
+
+### Restore a Mac catalog backup
+
+The release backup is in `~/Library/Application Support/PokePrints Backups/`, with a dated folder for each snapshot. A snapshot contains a consistent SQLite database and the cached files under `assets/`. Keep these together to restore project links, Mac-only corrections, photos and model previews. On the same APFS volume the snapshots can share disk blocks. A copy on another disk also protects against loss of the Mac’s storage.
+
+To test a dated snapshot in a fresh directory on the same APFS volume, set `snapshot` to its path and run:
+
+```bash
+restore=$(mktemp -d)
+cp -c "$snapshot/catalog.sqlite3" "$restore/catalog.sqlite3"
+cp -cR "$snapshot/assets" "$restore/assets"
+python3 catalog/app.py --data-dir "$restore" serve --port 8768
+```
+
+Open [the restored catalog](http://127.0.0.1:8768/). After confirming it works, you can stop the personal server, move its existing data folder aside and put the restored folder at the personal data path.
 
 ### Editable project metadata
 

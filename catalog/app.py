@@ -202,6 +202,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(
                 403, {"error": "Use the local catalog for this action."}
             )
+        if not post and path == "/api/status":
+            return self.respond(
+                200,
+                {
+                    "application": "PokePrints",
+                    "personal": self.server.home == DEFAULT_HOME.resolve(),
+                },
+            )
         if not post and (
             path in STATIC or re.fullmatch(r"/projects/[a-f0-9-]{36}", path)
         ):
