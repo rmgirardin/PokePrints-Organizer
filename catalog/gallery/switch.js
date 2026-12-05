@@ -59,6 +59,8 @@
         const target = new URL(id ? "/projects/" + id : "/", local);
         target.searchParams.set("gallery", "1");
         if (member) target.searchParams.set("member", member);
+        const focus = new URLSearchParams(location.search).get("pokemon");
+        if (focus) target.searchParams.set("pokemon", focus);
         if (id) target.hash = "parts";
         location.replace(target);
       } else if (ready === false) {

@@ -598,7 +598,7 @@ def refresh_metadata(home, root, initialize=False, project_id=None):
 
         if initialize:
             for row in rows:
-                read_metadata(checked_folder(row))
+                read_metadata(checked_folder(row), files=project_files(row))
         staged = []
         created = 0
         for row in rows:
@@ -654,6 +654,10 @@ def describe(row, detail=False, member=None):
         files = [f for f in files if f["path"] in allowed]
         # A collection cover may be a group shot. Rank the member's own photos.
         chosen_cover = None
+    elif metadata.get("joint"):
+        standalone_files = {p for m in members.values() for p in m["files"]}
+        exclusive = standalone_files - shared_paths
+        files = [f for f in files if f["path"] not in exclusive]
     photo_info = metadata.get("photos", {})
     photos = [f for f in files if (f["mime"] or "").startswith("image/") and f["asset"]]
     shared_photos = []
@@ -665,7 +669,7 @@ def describe(row, detail=False, member=None):
         shared_photos = [
             f
             for f in shared
-            if f["asset"]
+            if f["asset"] and f["path"] not in allowed
             and (not photos or category(f) == "Full renders")
             and set(tags).intersection(photo_info.get(f["path"], {}).get("pokemon", []))
         ]
@@ -710,6 +714,7 @@ def describe(row, detail=False, member=None):
         data.update(member=member, collection=parent_title)
     if detail:
         data.update(
+            joint=bool(metadata.get("joint")),
             keywords=metadata.get("keywords", []),
             sharedPhotos=[
                 {k: f[k] for k in ("path", "asset", "mime", "stale") if k in f}
@@ -717,7 +722,8 @@ def describe(row, detail=False, member=None):
             ],
             sharedPaths=[f["path"] for f in shared],
             members=[
-                {"key": k, "title": m["title"], "pokemon": m["pokemon"]}
+                {"key": k, "title": m["title"], "pokemon": m["pokemon"],
+                 "speciesKeys": [words(s) for s in m["pokemon"]]}
                 for k, m in members.items()
             ],
             photos={

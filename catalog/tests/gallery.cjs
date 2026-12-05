@@ -83,8 +83,8 @@ test("touch devices and direct Mac visits do not probe the NAS", async () => {
 
 test("species and text filters intersect, including canonical keys and unassigned", () => {
   const cards = [
-    { textContent: "Display · Nidoran-F · Mr Mime · Type Null", dataset: { pokemon: '["nidoran f","mr mime","type null"]' } },
-    { textContent: "Spare stand", dataset: { pokemon: '[""]' } },
+    { href: "https://example.test/projects/display/", textContent: "Display · Nidoran-F · Mr Mime · Type Null", dataset: { pokemon: '["nidoran f","mr mime","type null"]' } },
+    { href: "https://example.test/projects/stand/", textContent: "Spare stand", dataset: { pokemon: '[""]' } },
   ];
   let filter;
   const search = { value: "Nidoran F", addEventListener(_, cb) { filter = cb; } };
@@ -96,6 +96,7 @@ test("species and text filters intersect, including canonical keys and unassigne
   const empty = {};
   const controls = { "#search": search, "#pokemon": pokemon, "#no-matches": empty };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../gallery/browse.js"), "utf8"), {
+    URL, URLSearchParams, location: new URL("https://example.test/"),
     document: { querySelector: s => controls[s], querySelectorAll: () => cards },
     window: { addEventListener() {} },
   });
@@ -103,6 +104,7 @@ test("species and text filters intersect, including canonical keys and unassigne
     search.value = spelling;
     filter();
     assert.deepEqual(cards.map(c => c.hidden), [false, true], spelling);
+    assert.ok(new URL(cards[0].href).searchParams.get("pokemon"), spelling);
   }
   pokemon.selectedIndex = 4;
   pokemon.value = "";

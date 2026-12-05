@@ -11,7 +11,7 @@ import uuid
 from pathlib import PurePosixPath
 
 FILENAME = "pokeprints.json"
-FIELDS = ("title", "pokemon", "cover", "notes", "keywords", "members", "photos", "shared")
+FIELDS = ("title", "pokemon", "cover", "notes", "keywords", "members", "photos", "shared", "joint")
 PHOTO_CATEGORIES = ("Full renders", "Clay", "Other")
 
 
@@ -53,9 +53,10 @@ def validate_inventory(fields, files):
             raise ValueError(f"{key}: files absent from inventory: {sorted(missing)}")
 
 
-def validate_members(value):
-    if not isinstance(value, dict) or len(value) < 2:
-        raise ValueError("members must contain at least two named entries")
+def validate_members(value, joint):
+    minimum = 1 if joint else 2
+    if not isinstance(value, dict) or len(value) < minimum:
+        raise ValueError(f"members must contain at least {minimum} named entries")
     for key, member in value.items():
         if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", key):
             raise ValueError(f"invalid member key: {key}")
@@ -119,6 +120,9 @@ def read_metadata(directory, directory_fd=None, files=None):
                 f"unknown fields {sorted(unknown)!r}; allowed fields are {', '.join(FIELDS)}"
             )
         fields = {k: v for k, v in data.items() if v is not None}
+        joint = fields.get("joint", False)
+        if "joint" in fields and (joint is not True or "members" not in fields):
+            raise ValueError("joint requires true and standalone members")
         for key, value in fields.items():
             if key in ("pokemon", "keywords"):
                 fields[key] = names(value, key)
@@ -127,7 +131,9 @@ def read_metadata(directory, directory_fd=None, files=None):
                     raise ValueError("shared requires members and a list of file paths")
                 fields[key] = list(dict.fromkeys(relative_path(path) for path in value))
             elif key == "members":
-                validate_members(value)
+                validate_members(value, joint)
+            elif key == "joint":
+                continue
             elif key == "photos":
                 validate_photos(value)
             elif not isinstance(value, str):
@@ -149,12 +155,16 @@ def read_metadata(directory, directory_fd=None, files=None):
                 fields[key] = cover.as_posix()
         if "members" in fields:
             owned = {p for m in fields["members"].values() for p in m["files"]}
-            if owned.intersection(fields.get("shared", [])):
+            if not joint and owned.intersection(fields.get("shared", [])):
                 raise ValueError("a shared file cannot also belong to a member")
             member_species = {
                 s for m in fields["members"].values() for s in m["pokemon"]
             }
-            if "pokemon" in fields and set(fields["pokemon"]) != member_species:
+            if joint:
+                depicted = set(fields.get("pokemon", []))
+                if len(depicted) < 2 or not member_species <= depicted:
+                    raise ValueError("standalone species must belong to the joint model")
+            elif "pokemon" in fields and set(fields["pokemon"]) != member_species:
                 raise ValueError("collection pokemon must match the species in members")
             fields.setdefault("pokemon", sorted(member_species))
         if files is not None:

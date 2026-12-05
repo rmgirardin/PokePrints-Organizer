@@ -271,6 +271,38 @@ class CatalogTest(unittest.TestCase):
             self.assertNotIn("member", entries[0])
             self.assertEqual({p["id"] for p in entries}, {row["id"]})
 
+    def test_joint_project_has_one_browse_card_and_separate_standalone_files(self):
+        self.scan()
+        row = self.rows()[0]
+        sidecar = self.source / row["folder"] / "pokeprints.json"
+        model, photo = "Parts/01 - Egg.stl", "Photos/Cover.jpg"
+        metadata = {
+            "joint": True,
+            "pokemon": ["Togepi", "Eevee"],
+            "members": {
+                "togepi": {"title": "Togepi standalone", "pokemon": ["Togepi"], "files": [model, photo]},
+            },
+        }
+        sidecar.write_text(json.dumps(metadata))
+        library.refresh_metadata(self.home, self.source)
+        with closing(library.connect(self.home)) as db:
+            for species in ("togepi", "eevee"):
+                card, = app.browse(db, species, "")["projects"]
+                self.assertEqual(card["id"], row["id"])
+                self.assertNotIn("member", card)
+        row = self.rows()[0]
+        statue = library.describe(row, True)
+        solo = library.describe(row, True, "togepi")
+        self.assertTrue(statue["joint"])
+        self.assertEqual(statue["members"][0]["speciesKeys"], ["togepi"])
+        self.assertFalse({model, photo}.intersection(f["path"] for f in statue["files"]))
+        self.assertEqual({f["path"] for f in solo["files"]}, {model, photo})
+        self.assertNotEqual(statue["coverPath"], solo["coverPath"])
+        metadata["members"]["togepi"]["pokemon"] = ["Mew"]
+        sidecar.write_text(json.dumps(metadata))
+        with self.assertRaisesRegex(ValueError, "standalone species"):
+            library.refresh_metadata(self.home, self.source)
+
     def test_cached_browse_and_detail_do_not_probe_disconnected_source(self):
         self.scan()
         (row,) = self.rows()
@@ -654,6 +686,19 @@ class CatalogTest(unittest.TestCase):
                     for name in ("Supported.CHITUBOX", "Scene.LYS")
                 ],
             )
+
+    def test_init_checks_all_inventory_paths_before_creating_templates(self):
+        first = self.source / "January 2026/Togepi Egg Display"
+        second = first.with_name("Zoroark")
+        shutil.copytree(first, second)
+        self.scan()
+        (second / "pokeprints.json").write_text(
+            '{"photos":{"missing.jpg":{"category":"Clay"}}}'
+        )
+        with self.assertRaisesRegex(ValueError, "missing.jpg"):
+            library.refresh_metadata(self.home, self.source, initialize=True)
+        self.assertFalse((first / "pokeprints.json").exists())
+        self.assertTrue(all(row["metadata"] is None for row in self.rows()))
 
     def test_interrupted_metadata_init_can_be_retried(self):
         self.scan()

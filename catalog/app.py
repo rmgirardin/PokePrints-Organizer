@@ -77,7 +77,7 @@ def browse(db, group, query):
         members = metadata.get("members", {})
         entries = [(k, m["title"], m["pokemon"]) for k, m in members.items()]
         variant_titles = []
-        if len(tags) == 1 and entries:
+        if entries and (len(tags) == 1 or metadata.get("joint")):
             variant_titles = [entry[1] for entry in entries]
             entries = []
         full_row = None

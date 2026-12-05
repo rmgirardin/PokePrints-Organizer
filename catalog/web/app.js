@@ -435,17 +435,30 @@ async function detail(id) {
       else url.searchParams.delete("member");
       return url;
     };
-    related.append(node("h2", member ? "Related" : "In this collection"));
-    const list = node("ul");
-    for (const sibling of project.members.filter((m) => m.key !== member)) {
-      const item = node("li"), link = node("a", sibling.title);
-      link.href = urlFor(sibling.key);
-      item.append(link);
-      list.append(item);
+    const siblings = project.members.filter((m) => m.key !== member);
+    function addSection(title, entries) {
+      if (!entries.length) return;
+      const list = node("ul");
+      for (const entry of entries) {
+        const item = node("li"), link = node("a", entry.title);
+        link.href = urlFor(entry.key);
+        item.append(link);
+        list.append(item);
+      }
+      related.append(node("h2", title), list);
     }
-    related.append(list);
+    if ((project.joint && !member) || (member && project.tags.length > 1)) {
+      const focus = group?.normalize("NFKD").toLowerCase()
+        .replace(/♀/g, " f ").replace(/♂/g, " m ").replace(/\p{M}/gu, "")
+        .replace(/[’']/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+      const matches = (m) => !focus || m.speciesKeys.includes(focus);
+      addSection("Standalone", siblings.filter(matches));
+      addSection("Related", siblings.filter((m) => !matches(m)));
+    } else {
+      addSection(member ? "Related" : "In this collection", siblings);
+    }
     if (member) {
-      const link = node("a", "View full collection · " + project.collection);
+      const link = node("a", (project.joint ? "View joint model · " : "View full collection · ") + project.collection);
       link.href = urlFor(null);
       related.append(link);
       if (project.sharedPaths.length) {

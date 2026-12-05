@@ -53,6 +53,7 @@ def build(destination):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(CATALOG / name, target)
         shutil.copy2(CATALOG / "mac/launch.py", runtime)
+        shutil.copytree(CATALOG / "gallery", runtime / "gallery", dirs_exist_ok=True)
         shutil.copytree(CATALOG.parent / "scripts/data", resources / "scripts/data")
         shutil.copy2(CATALOG.parent / "LICENSE", resources)
         plist = contents / "Info.plist"
@@ -60,8 +61,8 @@ def build(destination):
         info.update(
             CFBundleIdentifier="local.pokeprints.catalog",
             CFBundleName="PokePrints",
-            CFBundleShortVersionString="1.1.0",
-            CFBundleVersion="5",
+            CFBundleShortVersionString="1.1.1",
+            CFBundleVersion="6",
             LSUIElement=True,
         )
         plist.write_bytes(plistlib.dumps(info))

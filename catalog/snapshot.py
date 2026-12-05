@@ -118,9 +118,20 @@ def render_project(data, photos, groups):
             if m["key"] != member
         )
         heading = "Related" if member else "In this collection"
-        related = f"<h2>{heading}</h2><ul>{links}</ul>"
+        related = f"<h2>{heading}</h2><ul>{links}</ul>" if links else ""
+        if (data["joint"] and not member) or (member and len(data["tags"]) > 1):
+            options = "".join(
+                f'<li data-species="{escape(json.dumps(m["speciesKeys"]))}">'
+                f'<a href="{parent_url}{m["key"]}/">{escape(m["title"])}</a></li>'
+                for m in data["members"] if m["key"] != member
+            )
+            related = (
+                f'<section id="standalones"><h2>Standalone</h2><ul>{options}</ul></section>'
+                '<section id="related-standalones" hidden><h2>Related</h2><ul></ul></section>'
+            )
         if member:
-            related += f'<a href="{parent_url}">View full collection · {escape(data["collection"])}</a>'
+            label = "View joint model" if data["joint"] else "View full collection"
+            related += f'<a href="{parent_url}">{label} · {escape(data["collection"])}</a>'
     inventory = "".join(
         f'<li class="file"><span>{escape(f["path"])}</span><small>{f["size"]:,} bytes</small></li>'
         for f in files
@@ -161,12 +172,12 @@ def export_gallery(home, previous=None):
                 ):
                     raise ValueError("Invalid collection member in snapshot.")
                 project["listCard"] = (
-                    not project["members"] or len(project["tags"]) == 1
+                    project["joint"] or not project["members"] or len(project["tags"]) == 1
                 )
                 projects.append(project)
                 projects.extend(
                     dict(
-                        describe(row, True, m["key"]), listCard=len(project["tags"]) > 1
+                        describe(row, True, m["key"]), listCard=not project["joint"] and len(project["tags"]) > 1
                     )
                     for m in project["members"]
                 )
