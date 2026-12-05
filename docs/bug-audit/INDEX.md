@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-04
-Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 3 · Closed: 9
+Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 4 · Closed: 9
 
 ## Remaining areas from latest audit
 
@@ -50,6 +50,7 @@ Entire project. No audit performed yet.
 
 Verified, but not yet signed by 2 distinct verifiers.
 
+- BUG-037 [P1 · Verified · 1/2 codex] A network drive inode change can split an entire catalog into duplicate projects — After a network remount, a full scan can allocate new IDs to existing projects and strand browser corrections and published links on missing entries. — `catalog/library.py`
 - BUG-034 [P2 · Verified · 1/2 codex] Interrupted initialization leaves an unreadable metadata file — A failed template write blocks subsequent imports and initialization until the partial file is removed by hand. — `catalog/library.py`
 - BUG-035 [P2 · Verified · 1/2 codex] Metadata refresh can clear a correction when a project moves — A folder change during reload can remove a cached correction. During initialization a later replaced folder can also leave earlier templates written before validation fails. — `catalog/library.py`
 - BUG-036 [P2 · Verified · 1/2 codex] Initializing portable corrections can hide a concurrent saved edit — The browser can report a saved correction while initialization copies an older value into the project's authoritative field. — `catalog/library.py`

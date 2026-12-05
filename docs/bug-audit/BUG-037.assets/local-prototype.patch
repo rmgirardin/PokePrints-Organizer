@@ -1,0 +1,108 @@
+--- a/catalog/library.py
++++ b/catalog/library.py
+@@ -379,6 +379,34 @@
+                         (home / "thumbnails" / (key + ".jpg")).unlink(missing_ok=True)
+ 
+ 
++def remounted_project(versions, directory_id, path, files):
++    # SMB can apply the same 64-bit inode offset to a directory and every child.
++    birth = getattr(path.stat(), "st_birthtime", 0)
++    if not birth:
++        return None
++    inode, stamp = directory_id.split(":", 1)
++    candidates = [row for row in versions.values() if not row["missing"] and
++                  row["identity"] and row["identity"].split(":", 1)[1] == stamp]
++    if not candidates:
++        return None
++    error = f"Cannot verify every file after the drive changed identity: {path}. Prior catalog preserved."
++    if len(candidates) != 1 or not files:
++        raise ValueError(error)
++    old = candidates[0]
++    delta = int(inode) - int(old["identity"].split(":", 1)[0])
++    expected = {f["path"]: f for f in json.loads(old["files"])}
++    if expected.keys() != {f["path"] for f in files}:
++        raise ValueError(error)
++    for entry in files:
++        prior = expected[entry["path"]]
++        ino, size, mtime = prior["signature"][:3]
++        if entry["signature"] != [(ino + delta) % (1 << 64), size, mtime]:
++            raise ValueError(error)
++        if prior["asset"] and not prior.get("stale") and prior["asset"] != entry["asset"]:
++            raise ValueError(error)
++    return old
++
++
+ def scan_source(db, cache, root, layout, identity, candidates):
+     prior = db.execute("SELECT * FROM sources WHERE root=?", (str(root),)).fetchone()
+     if prior and (prior["identity"] != identity or prior["layout"] != layout):
+@@ -411,15 +439,17 @@
+                 ):
+                     previous = legacy
+                     break
+-        if previous is None and versions:
+-            warnings.append(
+-                f"Folder identity changed: {folder}. Previous project retained separately."
+-            )
+         old_files = json.loads(previous["files"]) if previous else []
+         candidates.update(f["asset"] for f in old_files if f["asset"])
+         files, file_tags = inventory(
+             path, old_files, cache, warnings, candidates, direct_files.get(path)
+         )
++        if previous is None and versions:
++            previous = remounted_project(versions, directory_id, path, files)
++            if previous:
++                warnings.append(f"Verified after drive remount: {folder}")
++            else:
++                warnings.append(f"Folder identity changed: {folder}. Previous project retained separately.")
+         tags.update(species(path.name))
+         tags.update(file_tags)
+         project_id = previous["id"] if previous else str(uuid.uuid4())
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -432,6 +432,35 @@
+                 self.assertEqual(result.result(), 409)
+         self.assertEqual(library.describe(self.rows()[0])["title"], "First")
+ 
++    @unittest.skipUnless(sys.platform == "darwin", "uses directory birth time")
++    def test_uniform_remount_keeps_project_id_and_rejects_a_content_mismatch(self):
++        self.scan()
++        row = self.rows()[0]
++        files = json.loads(row["files"])
++        for f in files:
++            f["signature"][0] = (f["signature"][0] - 987) % (1 << 64)
++        inode, birth = row["identity"].split(":")
++        shifted = f"{(int(inode) - 987) % (1 << 64)}:{birth}"
++        def remount():
++            with closing(library.connect(self.home)) as db, db:
++                db.execute("UPDATE projects SET identity=?, files=?, title='My title'",
++                           (shifted, json.dumps(files)))
++        remount()
++        _, warnings = self.scan()
++        self.assertTrue(any("Verified after drive remount" in w for w in warnings))
++        (same,) = self.rows()
++        self.assertEqual((same["id"], same["title"]), (row["id"], "My title"))
++        remount()
++        path = self.source / row["folder"] / files[0]["path"]
++        original = path.stat()
++        data = path.read_bytes()
++        path.write_bytes(bytes([data[0] ^ 1]) + data[1:])
++        library.os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
++        with self.assertRaisesRegex(ValueError, "Cannot verify every file"):
++            self.scan()
++        self.assertEqual(self.rows()[0]["identity"], shifted)
++        self.assertFalse(self.rows()[0]["missing"])
++
+     def test_reload_metadata_via_project_editor(self):
+         self.scan()
+         (row,) = self.rows()
+--- a/README.md
++++ b/README.md
+@@ -33,7 +33,7 @@
+ 
+ Catalog data lives in `~/Library/Application Support/PokePrints/`. Use `python3 app.py serve` to reopen it without rescanning. For a separate catalog, put `--data-dir "/path/to/local/catalog"` before the command on every run. Press Control-C in the server terminal to stop it. Run `npm test` for the scanner regression checks.
+ 
+-If a drive remounts at a different path, use its original mount path to keep existing project links. A replacement folder at a previously scanned path gets a separate entry. Cache size follows the full-size photos and STLs you scan.
++If a drive remounts at a different path, use its original mount path to keep existing project links. If metadata reload reports a changed project after an SMB remount, run a normal scan. It can reconnect the existing ID when the directory birth time, file paths, sizes, timestamps, cached content hashes and inode changes agree. A replacement folder at a previously scanned path gets a separate entry. Cache size follows the full-size photos and STLs you scan.
+ 
+ The prototype supports STL inspection. Other formats such as 3MF appear in the inventory.
+ 
