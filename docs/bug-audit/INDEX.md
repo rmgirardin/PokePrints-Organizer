@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-04
-Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 0 · Closed: 20
+Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 1 · Closed: 20
 
 ## Remaining areas from latest audit
 
@@ -50,7 +50,7 @@ Entire project. No audit performed yet.
 
 Verified, but not yet signed by 2 distinct verifiers.
 
-(none)
+- BUG-045 [P1 · Verified · 1/2 codex] PhotoVault cannot create project metadata templates — Initial setup fails before it can carry a saved correction into a new project metadata file. — `catalog/metadata.py`
 
 ## Closed
 
