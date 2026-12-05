@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-04
-Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 0 · Closed: 9
+Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 1 · Closed: 9
 
 ## Remaining areas from latest audit
 
@@ -50,7 +50,7 @@ Entire project. No audit performed yet.
 
 Verified, but not yet signed by 2 distinct verifiers.
 
-(none)
+- BUG-034 [P2 · Verified · 1/2 codex] Interrupted initialization leaves an unreadable metadata file — A failed template write blocks subsequent imports and initialization until the partial file is removed by hand. — `catalog/library.py`
 
 ## Closed
 

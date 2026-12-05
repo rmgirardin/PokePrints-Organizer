@@ -1,0 +1,118 @@
+--- a/catalog/metadata.py
++++ b/catalog/metadata.py
+@@ -1,8 +1,11 @@
+ """Editable project metadata, separate from model and photo files."""
+ 
++import ctypes
+ import json
+ import os
+ import stat
++import sys
++import uuid
+ from pathlib import PurePosixPath
+ 
+ FILENAME = "pokeprints.json"
+@@ -47,3 +50,46 @@
+         return json.dumps(fields, ensure_ascii=False)
+     except (TypeError, ValueError, RecursionError) as exc:
+         raise ValueError(f"{path}: {exc}") from exc
++
++
++def initialize_metadata(directory_fd, row):
++    """Publish a complete template without replacing an existing sidecar."""
++    try:
++        os.stat(FILENAME, dir_fd=directory_fd, follow_symlinks=False)
++        return False
++    except FileNotFoundError:
++        pass
++    template = dict(
++        title=row["title"],
++        pokemon=json.loads(row["tags"]) if row["tags"] else None,
++        cover=row["cover"],
++        notes=None,
++    )
++    content = (json.dumps(template, ensure_ascii=False, indent=2) + "\n").encode()
++    if len(content) > 65536:
++        raise ValueError("Existing corrections exceed the 64 KiB metadata limit.")
++    name = ".pokeprints-" + uuid.uuid4().hex + ".tmp"
++    fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666, dir_fd=directory_fd)
++    try:
++        with os.fdopen(fd, "wb") as stream:
++            stream.write(content)
++            stream.flush()
++            os.fsync(stream.fileno())
++        if sys.platform == "darwin":
++            # RENAME_EXCL also works on Mac shares that lack hard links.
++            rename = ctypes.CDLL(None, use_errno=True).renameatx_np
++            if rename(
++                directory_fd, os.fsencode(name), directory_fd, os.fsencode(FILENAME), 4
++            ):
++                error = ctypes.get_errno()
++                raise OSError(error, os.strerror(error), FILENAME)
++        else:
++            os.link(name, FILENAME, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
++        return True
++    except FileExistsError:
++        return False
++    finally:
++        try:
++            os.unlink(name, dir_fd=directory_fd)
++        except FileNotFoundError:
++            pass
+--- a/catalog/library.py
++++ b/catalog/library.py
+@@ -17,7 +17,7 @@
+ from functools import lru_cache
+ from pathlib import Path
+ 
+-from metadata import FIELDS, FILENAME, read_metadata
++from metadata import FILENAME, initialize_metadata, read_metadata
+ 
+ HERE = Path(__file__).resolve().parent
+ PHOTO = {
+@@ -481,21 +481,11 @@
+             ):
+                 raise ValueError(f"Project moved or changed. Rescan first: {directory}")
+             if initialize:
++                fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                 try:
+-                    stream = (directory / FILENAME).open("x", encoding="utf-8")
+-                except FileExistsError:
+-                    pass
+-                else:
+-                    with stream:
+-                        template = dict.fromkeys(FIELDS)
+-                        template.update(
+-                            title=row["title"],
+-                            pokemon=json.loads(row["tags"]) if row["tags"] else None,
+-                            cover=row["cover"],
+-                        )
+-                        json.dump(template, stream, ensure_ascii=False, indent=2)
+-                        stream.write("\n")
+-                    created += 1
++                    created += initialize_metadata(fd, row)
++                finally:
++                    os.close(fd)
+             staged.append((read_metadata(directory), row["id"]))
+         if not online(source):
+             raise ValueError("Source disconnected during metadata refresh.")
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -353,6 +353,17 @@
+             (reverted["title"], reverted["tags"]), ("Earlier correction", [])
+         )
+ 
++    def test_interrupted_metadata_init_can_be_retried(self):
++        self.scan()
++        directory = self.source / self.rows()[0]["folder"]
++        with patch("metadata.os.fsync", side_effect=OSError(errno.ENOSPC, "disk full")):
++            with self.assertRaises(OSError):
++                library.refresh_metadata(self.home, self.source, True)
++        self.assertFalse((directory / "pokeprints.json").exists())
++        self.assertEqual(list(directory.glob(".pokeprints-*.tmp")), [])
++        self.assertEqual(library.refresh_metadata(self.home, self.source, True), (1, 1))
++        self.assertIn("notes", json.loads((directory / "pokeprints.json").read_text()))
++
+     def test_metadata_initialization_refuses_a_replaced_project(self):
+         self.scan()
+         (row,) = self.rows()
