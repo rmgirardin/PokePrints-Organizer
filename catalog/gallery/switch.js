@@ -21,7 +21,7 @@
           return location.replace(gallery + "projects/" + returned[1] + "/" + location.search);
         }
       } catch { return; }
-      history.replaceState(null, "", location.pathname);
+      history.replaceState(null, "", location.pathname + location.search);
     }
   }
   if (remote && (!/Macintosh/.test(navigator.userAgent) || navigator.maxTouchPoints > 0)) return;

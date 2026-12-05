@@ -67,6 +67,47 @@ async function run() {
       results.push({ sprite, title, photo, files });
     }
     assert.deepEqual(results[0], results[1]);
+    // Exercise the actual manual handoff and return without a real NAS or personal catalog.
+    const hostedCover = await page.locator("#cards a").first().getAttribute("href");
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgent", { get: () => "Macintosh" });
+      Object.defineProperty(navigator, "maxTouchPoints", { get: () => 0 });
+    });
+    let connected = false;
+    let blockRemoteProbe = true;
+    let localDetailReads = 0;
+    await page.route("http://127.0.0.1:8765/**", async route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/api/gallery-ready") {
+        if (blockRemoteProbe && route.request().frame().url().startsWith("https:")) return route.abort();
+        return route.fulfill({ json: { ready: connected }, headers: {
+          "Access-Control-Allow-Origin": "https://girard.in", "Access-Control-Allow-Private-Network": "true",
+        } });
+      }
+      if (url.pathname.startsWith("/api/projects/")) localDetailReads++;
+      const response = await page.request.get(origin + url.pathname + url.search);
+      return route.fulfill({ response });
+    });
+    await page.goto(hostedCover);
+    await page.locator("#handoff").click();
+    await page.waitForURL(hostedCover);
+    await page.locator("#photos .hero-photo").waitFor();
+    assert.equal(localDetailReads, 0);
+    connected = true;
+    await page.locator("#handoff").click();
+    await page.waitForURL(url => url.searchParams.get("gallery") === "1");
+    await page.locator("#parts").waitFor();
+    assert.ok(localDetailReads > 0);
+    connected = false;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.waitForURL(hostedCover);
+    await page.locator("#photos .hero-photo").waitFor();
+    blockRemoteProbe = false;
+    connected = true;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.waitForURL(url => url.searchParams.get("gallery") === "1");
+    await page.locator("#parts").waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("pokemon"), "togepi");
     assert.deepEqual(errors, []);
     console.log("Shared sprite, search, project, photo, inventory, back navigation and local-only controls passed.");
   } finally {

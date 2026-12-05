@@ -127,6 +127,7 @@ async function library() {
     const controller = (pending = new AbortController());
     const query = search.value.trim();
     const url = browseUrl(group, query);
+    if (published && location.hash.startsWith("#project=")) url.hash = location.hash;
     history.replaceState(null, "", url);
     try {
       const data = published
@@ -442,6 +443,7 @@ async function detail(id) {
   if (published && /Macintosh/.test(navigator.userAgent) && !navigator.maxTouchPoints) {
     const target = new URL("/projects/" + id, "http://127.0.0.1:8765");
     target.search = browseUrl(group, params.get("q")).search;
+    target.searchParams.set("gallery", "check");
     if (member) target.searchParams.set("member", member);
     target.hash = "parts";
     $("handoff").href = target;
@@ -589,4 +591,30 @@ function configureEditor() {
 }
 $("catalog-mode").textContent = published ? "Photo catalog" : "Local catalog";
 document.querySelector(".brand").href = browseUrl(null, "");
-(projectId ? detail(projectId) : library()).catch((e) => notice(e.message));
+async function start() {
+  // Safari can check the Mac server after a user-initiated navigation to loopback.
+  if (!published && params.get("gallery") === "check" && projectId) {
+    const check = new URL("/api/gallery-ready", base);
+    check.searchParams.set("project", projectId);
+    if (member) check.searchParams.set("member", member);
+    let ready = false;
+    try {
+      ready = (await request(check, undefined, AbortSignal.timeout(5000))).ready === true;
+    } catch { /* The published copy stays available while the source is busy. */ }
+    if (ready) {
+      const target = new URL(location.href);
+      target.searchParams.set("gallery", "1");
+      location.replace(target);
+    } else {
+      const target = new URL("https://girard.in/tools/pokeprints/");
+      for (const key of ["pokemon", "q"]) {
+        if (params.has(key)) target.searchParams.set(key, params.get(key));
+      }
+      target.hash = "project=" + projectId + (member ? "/" + member : "");
+      location.replace(target);
+    }
+    return;
+  }
+  return projectId ? detail(projectId) : library();
+}
+start().catch((e) => notice(e.message));
