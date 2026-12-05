@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-04
-Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 0 · Closed: 22
+Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 1 · Closed: 22
 
 ## Remaining areas from latest audit
 
@@ -50,7 +50,7 @@ Entire project. No audit performed yet.
 
 Verified, but not yet signed by 2 distinct verifiers.
 
-(none)
+- BUG-047 [P2 · Verified · 1/2 codex] Invalid inventory references can leave new metadata templates behind — Initialization could create templates in earlier project folders before reporting a missing photo, shared file, or member file in a later project. — `catalog/library.py`
 
 ## Closed
 
