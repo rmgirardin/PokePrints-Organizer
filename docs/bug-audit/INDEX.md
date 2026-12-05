@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-04
-Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 1 · Closed: 20
+Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 0 · Closed: 21
 
 ## Remaining areas from latest audit
 
@@ -50,11 +50,12 @@ Entire project. No audit performed yet.
 
 Verified, but not yet signed by 2 distinct verifiers.
 
-- BUG-045 [P1 · Verified · 1/2 codex] PhotoVault cannot create project metadata templates — Initial setup fails before it can carry a saved correction into a new project metadata file. — `catalog/metadata.py`
+(none)
 
 ## Closed
 
 - BUG-037 [P1 · Verified · 3/2 codex,claude,gemini] A network drive inode change can split an entire catalog into duplicate projects — After a network remount, a full scan can allocate new IDs to existing projects and strand browser corrections and published links on missing entries. — `catalog/library.py`
+- BUG-045 [P1 · Verified · 3/2 codex,claude,gemini] PhotoVault cannot create project metadata templates — Initial setup fails before it can carry a saved correction into a new project metadata file. — `catalog/metadata.py`
 - BUG-026 [P2 · Verified · 2/2 codex,claude] Existing archive projects are missing from their Pokémon groups — Nine existing projects appeared under Unassigned. Searching the local catalog for Suicune did not return either Suicine model. — `catalog/library.py`
 - BUG-027 [P2 · Verified · 2/2 codex,claude] Saved species aliases split projects across duplicate groups — Editing a tag to NidoranF hides the project from its canonical group. — `catalog/app.py`
 - BUG-028 [P2 · Verified · 2/2 codex,claude] Viewer code downloads again on each project visit — Every new Parts page transferred the 2.2 MB viewer. Chromium also kept a second browser-cached copy of a 100 MB model. — `catalog/app.py`
