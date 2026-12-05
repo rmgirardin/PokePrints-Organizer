@@ -13,9 +13,11 @@ import sys
 import tempfile
 import unicodedata
 import uuid
-from contextlib import closing
+from contextlib import closing, contextmanager
 from functools import lru_cache
 from pathlib import Path
+
+from metadata import FILENAME, initialize_metadata, metadata_template, read_metadata
 
 HERE = Path(__file__).resolve().parent
 PHOTO = {
@@ -87,7 +89,10 @@ def species(name):
 
 
 def root_identity(path):
-    st = path.stat()
+    return directory_identity(path.stat())
+
+
+def directory_identity(st):
     if not stat.S_ISDIR(st.st_mode):
         raise ValueError("Source must be a directory.")
     # macOS device numbers can change across mounts. Birth time and inode persist.
@@ -127,6 +132,8 @@ def connect(home):
                     f"INSERT INTO projects ({fields}) SELECT {fields} FROM legacy_projects"
                 )
                 db.execute("DROP TABLE legacy_projects")
+            if "metadata" not in columns or legacy:
+                db.execute("ALTER TABLE projects ADD COLUMN metadata TEXT")
             if db.execute("PRAGMA user_version").fetchone()[0] == 0:
                 for row in db.execute(
                     "SELECT id, folder, detected, files FROM projects"
@@ -194,6 +201,8 @@ def inventory(project, old, cache, warnings, created, direct_files=None):
 
     def visit(paths):
         for path in paths:
+            if path.parent == project and path.name.casefold() == FILENAME:
+                continue
             st = path.lstat()
             if direct_files is not None and not stat.S_ISREG(st.st_mode):
                 raise ValueError(f"Project file changed during scan: {path}")
@@ -280,6 +289,8 @@ def discover(root, layout, warnings):
             continue
         flat = []
         for path in children(group):
+            if layout == "sorted" and path.name.casefold() == FILENAME:
+                continue
             mode = kind(path)
             ext = path.suffix.lower()
             if stat.S_ISDIR(mode):
@@ -341,15 +352,21 @@ def discover(root, layout, warnings):
     return projects, direct_files
 
 
+@contextmanager
+def inventory_lock(home, wait=True):
+    home.mkdir(parents=True, exist_ok=True)
+    with (home / "scan.lock").open("a") as lock:
+        flags = fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB
+        fcntl.flock(lock, flags)
+        yield
+
+
 def scan(home, root, layout):
     home, root = home.resolve(), root.resolve(strict=True)
     identity = root_identity(root)
     if home == root or root in home.parents or home in root.parents:
         raise ValueError("Choose a catalog storage directory separate from the source.")
-    home.mkdir(parents=True, exist_ok=True)
-    # Only scanners share this lock. The browser can save edits while a scan copies files.
-    with (home / "scan.lock").open("a") as lock, closing(connect(home)) as db:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with inventory_lock(home), closing(connect(home)) as db:
         cache = home / "assets"
         cache.mkdir(exist_ok=True)
         # Reclaim only files that this catalog previously referenced or actually created.
@@ -366,6 +383,41 @@ def scan(home, root, layout):
                     if re.fullmatch("[0-9a-f]{64}", key):
                         (cache / key).unlink(missing_ok=True)
                         (home / "thumbnails" / (key + ".jpg")).unlink(missing_ok=True)
+
+
+def remounted_project(versions, directory_id, path, files):
+    # SMB can apply the same 64-bit inode offset to a directory and every child.
+    birth = getattr(path.stat(), "st_birthtime", 0)
+    if not birth:
+        return None
+    inode, stamp = directory_id.split(":", 1)
+    candidates = [
+        row
+        for row in versions.values()
+        if not row["missing"]
+        and row["identity"]
+        and row["identity"].split(":", 1)[1] == stamp
+    ]
+    if not candidates:
+        return None
+    if len(candidates) != 1:
+        return None
+    old = candidates[0]
+    delta = int(inode) - int(old["identity"].split(":", 1)[0])
+    current = {f["path"]: f for f in files}
+    matched_hash = False
+    for prior in project_files(old):
+        entry = current.get(prior["path"])
+        ino, size, mtime = prior["signature"][:3]
+        if not entry or entry["signature"] != [(ino + delta) % (1 << 64), size, mtime]:
+            return None
+        if prior["asset"] and not prior.get("stale"):
+            if prior["asset"] != entry["asset"]:
+                return None
+            matched_hash = True
+    if not matched_hash:
+        return None
+    return old
 
 
 def scan_source(db, cache, root, layout, identity, candidates):
@@ -400,15 +452,19 @@ def scan_source(db, cache, root, layout, identity, candidates):
                 ):
                     previous = legacy
                     break
-        if previous is None and versions:
-            warnings.append(
-                f"Folder identity changed: {folder}. Previous project retained separately."
-            )
         old_files = json.loads(previous["files"]) if previous else []
         candidates.update(f["asset"] for f in old_files if f["asset"])
         files, file_tags = inventory(
             path, old_files, cache, warnings, candidates, direct_files.get(path)
         )
+        if previous is None and versions:
+            previous = remounted_project(versions, directory_id, path, files)
+            if previous:
+                warnings.append(f"Verified after drive remount: {folder}")
+            else:
+                warnings.append(
+                    f"Folder identity changed: {folder}. Previous project retained separately."
+                )
         tags.update(species(path.name))
         tags.update(file_tags)
         project_id = previous["id"] if previous else str(uuid.uuid4())
@@ -420,6 +476,7 @@ def scan_source(db, cache, root, layout, identity, candidates):
                 directory_id,
                 json.dumps(sorted(tags)),
                 json.dumps(files),
+                read_metadata(path),
             )
         )
     if root_identity(root) != identity or any(
@@ -429,9 +486,9 @@ def scan_source(db, cache, root, layout, identity, candidates):
     with db:
         db.execute("UPDATE projects SET missing=1 WHERE root=?", (str(root),))
         db.executemany(
-            """INSERT INTO projects(id,root,folder,identity,detected,files) VALUES(?,?,?,?,?,?)
+            """INSERT INTO projects(id,root,folder,identity,detected,files,metadata) VALUES(?,?,?,?,?,?,?)
                        ON CONFLICT(id) DO UPDATE SET identity=excluded.identity,
-                       detected=excluded.detected,files=excluded.files,missing=0""",
+                       detected=excluded.detected,files=excluded.files,metadata=excluded.metadata,missing=0""",
             staged,
         )
         db.execute(
@@ -441,10 +498,127 @@ def scan_source(db, cache, root, layout, identity, candidates):
     return len(projects), warnings
 
 
+class MetadataSourceUnavailable(ValueError):
+    """The previously scanned source or project is unavailable."""
+
+
+def initialize_project(db, directory, fd, project_id):
+    if read_metadata(directory, fd) is not None:
+        return 0
+    # Reserve portable fields before publishing them. A crash or later project
+    # failure must not let the editor acknowledge a change that the file hides.
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT title,tags,cover,metadata FROM projects WHERE id=?", (project_id,)
+        ).fetchone()
+        template = metadata_template(row)
+        overrides = {k: v for k, v in template.items() if v is not None}
+        db.execute(
+            "UPDATE projects SET metadata=? WHERE id=?",
+            (json.dumps(overrides), project_id),
+        )
+    try:
+        return int(initialize_metadata(fd, template))
+    except (OSError, ValueError):
+        try:
+            os.stat(FILENAME, dir_fd=fd, follow_symlinks=False)
+        except FileNotFoundError:
+            with db:
+                db.execute(
+                    "UPDATE projects SET metadata=? WHERE id=?",
+                    (row["metadata"], project_id),
+                )
+        raise
+
+
+def refresh_metadata(home, root, initialize=False, project_id=None):
+    """Refresh just the catalogued folders and their sidecars without loading assets."""
+    root = root.resolve()
+    with inventory_lock(home, wait=project_id is None), closing(connect(home)) as db:
+        source = db.execute(
+            "SELECT * FROM sources WHERE root=?", (str(root),)
+        ).fetchone()
+        if not source or not online(source):
+            raise MetadataSourceUnavailable(
+                f"Reconnect the previously scanned source: {root}"
+            )
+        query = "SELECT id, folder, identity FROM projects WHERE root=? AND missing=0"
+        params = [str(root)]
+        if project_id is not None:
+            query += " AND id=?"
+            params.append(project_id)
+        rows = db.execute(query, params).fetchall()
+        if project_id is not None and not rows:
+            raise MetadataSourceUnavailable(
+                "Project is missing. Reconnect the source and scan it again."
+            )
+
+        def checked_folder(row):
+            path = root / row["folder"]
+            try:
+                matches = (
+                    root in path.parents
+                    and path.resolve(strict=True) == path
+                    and root_identity(path) == row["identity"]
+                )
+            except (FileNotFoundError, NotADirectoryError):
+                matches = False
+            if not matches:
+                raise MetadataSourceUnavailable(
+                    f"Project moved or changed. Rescan first: {path}"
+                )
+            return path
+
+        if initialize:
+            for row in rows:
+                read_metadata(checked_folder(row))
+        staged = []
+        created = 0
+        for row in rows:
+            directory = checked_folder(row)
+            fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                if directory_identity(os.fstat(fd)) != row["identity"]:
+                    raise ValueError(f"Project changed during refresh: {directory}")
+                if initialize:
+                    created += initialize_project(db, directory, fd, row["id"])
+                staged.append((read_metadata(directory, fd), row["id"]))
+            finally:
+                os.close(fd)
+        if not online(source):
+            raise ValueError("Source disconnected during metadata refresh.")
+        for row in rows:
+            checked_folder(row)
+        with db:
+            db.executemany("UPDATE projects SET metadata=? WHERE id=?", staged)
+    return created, len(staged)
+
+
+def project_labels(row):
+    # Snapshots can also be exported from databases created before metadata files.
+    try:
+        raw_metadata = row["metadata"]
+    except (IndexError, KeyError):
+        raw_metadata = None
+    metadata = json.loads(raw_metadata) if raw_metadata else {}
+    title = metadata.get("title") or row["title"] or Path(row["folder"]).name
+    tags = metadata.get("pokemon")
+    if tags is None:
+        tags = json.loads(row["tags"] or row["detected"])
+    return title, tags, metadata
+
+
+def project_files(row):
+    return [f for f in json.loads(row["files"]) if f["path"].casefold() != FILENAME]
+
+
 def describe(row, detail=False):
-    files = json.loads(row["files"])
+    files = project_files(row)
+    title, tags, metadata = project_labels(row)
+    chosen_cover = metadata.get("cover", row["cover"])
     photos = [f for f in files if (f["mime"] or "").startswith("image/") and f["asset"]]
-    cover = next((f for f in photos if f["path"] == row["cover"]), None)
+    cover = next((f for f in photos if f["path"] == chosen_cover), None)
     if not cover and photos:
         cover = min(
             photos,
@@ -455,8 +629,8 @@ def describe(row, detail=False):
         )
     data = {
         "id": row["id"],
-        "title": row["title"] or Path(row["folder"]).name,
-        "tags": json.loads(row["tags"] or row["detected"]),
+        "title": title,
+        "tags": tags,
         "root": row["root"],
         "folder": row["folder"],
         "missing": bool(row["missing"]),
@@ -468,6 +642,8 @@ def describe(row, detail=False):
         data.update(
             files=[{k: v for k, v in f.items() if k != "signature"} for f in files],
             coverPath=cover["path"] if cover else "",
-            chosenCover=row["cover"],
+            chosenCover=chosen_cover,
+            metadataFields=list(metadata),
+            notes=metadata.get("notes", ""),
         )
     return data

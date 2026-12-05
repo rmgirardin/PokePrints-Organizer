@@ -34,6 +34,14 @@ async function run() {
     await page.waitForFunction(() => document.querySelector("#mesh-info").textContent.includes("triangles"));
     const options = await page.locator("#part option").allTextContents();
 
+    await page.click("#edit");
+    await page.locator("[name=title]").fill("Unsaved title");
+    await page.click("#reload-metadata");
+    assert.equal(await page.locator("#editor").isVisible(), true);
+    assert.equal(await page.locator("[name=title]").inputValue(), "Unsaved title");
+    assert.match(await page.locator("#notice").textContent(), /Save or cancel/);
+    await page.click("#cancel");
+
     for (const duringLoad of [false, true]) {
       const target = options[duringLoad ? 0 : 1];
       const title = duringLoad ? "Save during load" : "Save after load";
@@ -88,6 +96,21 @@ async function run() {
       assert.equal(await page.locator("canvas[data-original=yes]").count(), 1);
       assert.equal(modelRequests, count);
     }
+    execFileSync("python3", ["-c", [
+      "import sqlite3, sys",
+      "with sqlite3.connect(sys.argv[1]) as db:",
+      "    db.execute('UPDATE projects SET metadata=? WHERE id=?', (sys.argv[2], sys.argv[3]))",
+    ].join("\n"), path.join(home, "catalog.sqlite3"), JSON.stringify({title: "Egg\nStand"}), project.id]);
+    await page.reload();
+    await page.click("#edit");
+    assert.equal(await page.locator("[name=title]").isDisabled(), true);
+    assert.equal(await page.evaluate(() => document.activeElement.name), "tags");
+    await page.locator("[name=tags]").fill("Pikachu");
+    const saved = page.waitForResponse(r => r.url().endsWith("/edit"));
+    await page.click('#editor button[type="submit"]');
+    assert.equal((await saved).status(), 200);
+    await page.waitForFunction(() => document.querySelector("#project-meta").textContent.includes("Pikachu"));
+    assert.equal(await page.locator("#title").textContent(), "Egg\nStand");
     console.log("Delayed saves preserved the selected preview and refreshed original-file actions.");
   } finally {
     if (browser) await browser.close();

@@ -375,7 +375,44 @@ async function detail(id) {
   $("files").replaceChildren();
   $("photos").replaceChildren();
   const form = $("editor");
+  $("project-notes").textContent = project.notes || "";
+  $("project-notes").hidden = !project.notes;
+  $("cover-status").hidden = !project.chosenCover || project.chosenCover === project.coverPath;
+  $("metadata-location").textContent = "Metadata file: " + project.root + "/" + project.folder + "/pokeprints.json";
+  function editorChanges() {
+    const changes = {};
+    if (!form.elements.title.disabled && form.elements.title.value !== project.title)
+      changes.title = form.elements.title.value;
+    if (!form.elements.tags.disabled && form.elements.tags.value !== project.tags.join(", "))
+      changes.tags = form.elements.tags.value.split(",");
+    if (!form.elements.cover.disabled && form.elements.cover.value !== (project.chosenCover || ""))
+      changes.cover = form.elements.cover.value;
+    return changes;
+  }
+  $("reload-metadata").onclick = async () => {
+    if (Object.keys(editorChanges()).length) {
+      notice("Save or cancel your Mac edits before reloading the file.");
+      return;
+    }
+    form.inert = true;
+    $("edit").disabled = true;
+    try {
+      await request(endpoint(id) + "/metadata", {});
+      form.hidden = true;
+      await detail(id);
+      notice("Metadata reloaded.");
+    } catch (e) {
+      notice(e.message);
+    } finally {
+      form.inert = false;
+      $("edit").disabled = false;
+    }
+  };
   $("edit").onclick = () => {
+    for (const [name, field] of [["title", "title"], ["tags", "pokemon"], ["cover", "cover"]]) {
+      form.elements[name].disabled = project.metadataFields.includes(field);
+      form.elements[name].title = form.elements[name].disabled ? "Set in pokeprints.json" : "";
+    }
     form.elements.title.value = project.title;
     form.elements.tags.value = project.tags.join(", ");
     form.elements.cover.replaceChildren(
@@ -396,7 +433,9 @@ async function detail(id) {
       );
     }
     form.hidden = false;
-    form.elements.title.focus();
+    const firstEditable = form.querySelector("input:enabled, select:enabled");
+    form.querySelector('button[type="submit"]').disabled = !firstEditable;
+    (firstEditable || $("reload-metadata")).focus();
   };
   $("cancel").onclick = () => {
     form.hidden = true;
@@ -404,13 +443,7 @@ async function detail(id) {
   form.onsubmit = async (event) => {
     event.preventDefault();
     try {
-      const changes = {};
-      if (form.elements.title.value !== project.title)
-        changes.title = form.elements.title.value;
-      if (form.elements.tags.value !== project.tags.join(", "))
-        changes.tags = form.elements.tags.value.split(",");
-      if (form.elements.cover.value !== (project.chosenCover || ""))
-        changes.cover = form.elements.cover.value;
+      const changes = editorChanges();
       await request(endpoint(id) + "/edit", changes);
       form.hidden = true;
       await detail(id);

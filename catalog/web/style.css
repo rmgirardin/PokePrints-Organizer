@@ -164,6 +164,8 @@ button {
 button:hover:enabled {
   border-color: #456852;
 }
+input:disabled,
+select:disabled,
 button:disabled {
   opacity: 0.45;
   cursor: default;

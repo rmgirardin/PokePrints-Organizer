@@ -33,9 +33,28 @@ The sample uses its own local catalog in `~/Library/Application Support/PokePrin
 
 Catalog data lives in `~/Library/Application Support/PokePrints/`. Use `python3 app.py serve` to reopen it without rescanning. For a separate catalog, put `--data-dir "/path/to/local/catalog"` before the command on every run. Press Control-C in the server terminal to stop it. Run `npm test` for the scanner regression checks.
 
-If a drive remounts at a different path, use its original mount path to keep existing project links. A replacement folder at a previously scanned path gets a separate entry. Cache size follows the full-size photos and STLs you scan.
+If a drive remounts at a different path, use its original mount path to keep existing project links. If metadata reload reports a changed project after an SMB remount, run a normal scan. It can reconnect the existing ID when the directory birth time, file paths, sizes, timestamps, cached content hashes and inode changes agree for the previously recorded files, including at least one cached content hash. Extra files can be added between scans. An ambiguous match gets a separate entry and the prior ID retains its corrections. Cache size follows the full-size photos and STLs you scan.
 
 The prototype supports STL inspection. Other formats such as 3MF appear in the inventory.
+
+### Editable project metadata
+
+Each project can have a UTF-8 file named `pokeprints.json` alongside its photos and models. For example:
+
+```json
+{
+  "title": "Suicune Bust",
+  "pokemon": ["Suicune"],
+  "cover": "Photos/Front.jpg",
+  "notes": "Check the mane supports before printing."
+}
+```
+
+Use the actual project-relative filename for the cover. Each field is optional. A value in the file takes precedence over a saved catalog edit. Removing the field or setting it to `null` restores the catalog value. An empty Pokémon list explicitly puts the project in **Unassigned**. Notes appear only in the local project view.
+
+After saving the file, open **Edit project → Reload metadata file**. The index and project use the refreshed corrections, including when PhotoVault is later disconnected. Editable fields in the browser continue to save on the Mac. Fields set in the JSON file are edited there.
+
+From `catalog/`, run `python3 app.py metadata "/Volumes/PhotoVault/MyPokePrints" --init` to create missing files for previously scanned projects. It includes existing manual corrections and preserves existing files. If a write fails partway through, rerun the command after fixing the problem. Completed templates keep their corrections. For an older catalog that has never recorded project folder identities, run a normal scan once before initialization. Omit `--init` to import edits across the collection without scanning models or photos. Ordinary scans also read the files. Invalid metadata reports the offending path and keeps the last successful inventory.
 
 ## Photo gallery snapshot
 

@@ -46,7 +46,12 @@
         </div>
         <p class="meta" id="project-meta"></p>
         <p class="meta" id="location"></p>
+        <p id="project-notes" hidden></p>
+        <p id="cover-status" hidden>The chosen cover is unavailable. Check its project-relative filename.</p>
         <form id="editor" hidden>
+          <p class="meta" id="metadata-location"></p>
+          <p class="meta">Save changes here for this Mac. To keep a correction with the models, edit the metadata file and reload it.</p>
+          <button type="button" id="reload-metadata">Reload metadata file</button>
           <label>Title<input name="title" required maxlength="512" /></label
           ><label>Pokémon, separated by commas<input name="tags" /></label>
           <label>Cover photo<select name="cover"></select></label>

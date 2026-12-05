@@ -305,6 +305,342 @@ class CatalogTest(unittest.TestCase):
             ),
         )
 
+    def test_project_metadata_refresh_and_offline_fallback(self):
+        self.scan()
+        (row,) = self.rows()
+        path = self.source / row["folder"] / "pokeprints.json"
+        with closing(library.connect(self.home)) as db, db:
+            db.execute("UPDATE projects SET title='Earlier correction'")
+        self.assertEqual(library.refresh_metadata(self.home, self.source, True), (1, 1))
+        self.assertEqual(json.loads(path.read_text())["title"], "Earlier correction")
+        payload = json.dumps(
+            {
+                "title": "Egg parts",
+                "pokemon": ["Eevee"],
+                "notes": "Private print note",
+                "cover": "Photos/Separate parts.jpg",
+            }
+        )
+        path.write_text(payload)
+        with patch.object(
+            library, "inventory", side_effect=AssertionError("Unexpected model scan")
+        ):
+            self.assertEqual(
+                library.refresh_metadata(self.home, self.source, True), (0, 1)
+            )
+        self.assertEqual(path.read_text(), payload)
+        self.scan()
+        self.source.rename(self.base / "offline")
+        with closing(library.connect(self.home)) as db:
+            self.assertEqual(len(app.browse(db, "eevee", "Egg parts")["projects"]), 1)
+            detail = library.describe(
+                db.execute("SELECT * FROM projects").fetchone(), True
+            )
+        self.assertEqual(
+            (detail["title"], detail["tags"], detail["notes"], detail["coverPath"]),
+            ("Egg parts", ["Eevee"], "Private print note", "Photos/Separate parts.jpg"),
+        )
+        self.assertNotIn("pokeprints.json", [f["path"] for f in detail["files"]])
+        (self.base / "offline").rename(self.source)
+        path.write_text("{broken")
+        with self.assertRaisesRegex(ValueError, "pokeprints.json"):
+            library.refresh_metadata(self.home, self.source)
+        self.assertEqual(library.describe(self.rows()[0])["title"], "Egg parts")
+        path.write_text(r'{"notes":"\ud800"}')
+        with self.assertRaisesRegex(ValueError, "pokeprints.json"):
+            library.refresh_metadata(self.home, self.source)
+        self.assertEqual(library.describe(self.rows()[0])["title"], "Egg parts")
+        path.write_text('{"pokemon":[]}')
+        library.refresh_metadata(self.home, self.source)
+        reverted = library.describe(self.rows()[0])
+        self.assertEqual(
+            (reverted["title"], reverted["tags"]), ("Earlier correction", [])
+        )
+
+    def test_interrupted_metadata_init_can_be_retried(self):
+        self.scan()
+        directory = self.source / self.rows()[0]["folder"]
+        with (
+            patch("metadata.os.fsync", side_effect=OSError(errno.ENOSPC, "disk full")),
+            self.assertRaises(OSError),
+        ):
+            library.refresh_metadata(self.home, self.source, True)
+        self.assertFalse((directory / "pokeprints.json").exists())
+        self.assertEqual(list(directory.glob(".pokeprints-*.tmp")), [])
+        self.assertEqual(library.refresh_metadata(self.home, self.source, True), (1, 1))
+        self.assertIn("notes", json.loads((directory / "pokeprints.json").read_text()))
+
+    def test_metadata_initialization_refuses_a_replaced_project(self):
+        self.scan()
+        (row,) = self.rows()
+        directory = self.source / row["folder"]
+        directory.rename(self.base / "old")
+        directory.mkdir()
+        with self.assertRaisesRegex(ValueError, "moved or changed"):
+            library.refresh_metadata(self.home, self.source, True)
+        self.assertEqual(list(directory.iterdir()), [])
+
+    def test_refresh_keeps_correction_if_project_moves_during_read(self):
+        self.scan()
+        directory = self.source / self.rows()[0]["folder"]
+        (directory / "pokeprints.json").write_text('{"title":"Saved"}')
+        library.refresh_metadata(self.home, self.source)
+
+        def move(path, fd):
+            path.rename(self.base / "moved")
+            path.mkdir()
+
+        with (
+            patch.object(library, "read_metadata", side_effect=move),
+            self.assertRaisesRegex(ValueError, "moved or changed"),
+        ):
+            library.refresh_metadata(self.home, self.source)
+        self.assertEqual(library.describe(self.rows()[0])["title"], "Saved")
+
+    def test_init_checks_all_folders_before_writing_templates(self):
+        first = self.source / "January 2026/Togepi Egg Display"
+        second = first.with_name("Zoroark")
+        shutil.copytree(first, second)
+        self.scan()
+        second.rename(self.base / "moved")
+        second.mkdir()
+        with self.assertRaisesRegex(ValueError, "moved or changed"):
+            library.refresh_metadata(self.home, self.source, True)
+        self.assertFalse((first / "pokeprints.json").exists())
+        self.assertFalse((second / "pokeprints.json").exists())
+
+    def test_edit_cannot_succeed_under_an_older_initialization_template(self):
+        self.scan()
+        row = self.rows()[0]
+        with closing(library.connect(self.home)) as db, db:
+            db.execute("UPDATE projects SET title='First'")
+        paused, resume = threading.Event(), threading.Event()
+        initialize = library.initialize_metadata
+
+        def wait_for_edit(fd, project):
+            paused.set()
+            if not resume.wait(5):
+                raise RuntimeError("Initialization timed out")
+            return initialize(fd, project)
+
+        with self.serve() as port, ThreadPoolExecutor(2) as pool:
+
+            def edit():
+                with closing(HTTPConnection("127.0.0.1", port)) as client:
+                    client.request(
+                        "POST",
+                        "/api/projects/" + row["id"] + "/edit",
+                        '{"title":"Second"}',
+                        {
+                            "Origin": f"http://127.0.0.1:{port}",
+                            "Content-Type": "application/json",
+                        },
+                    )
+                    return client.getresponse().status
+
+            with patch.object(
+                library, "initialize_metadata", side_effect=wait_for_edit
+            ):
+                init = pool.submit(
+                    library.refresh_metadata, self.home, self.source, True
+                )
+                self.assertTrue(paused.wait(5))
+                result = pool.submit(edit)
+                try:
+                    self.assertEqual(result.result(timeout=3), 409)
+                finally:
+                    resume.set()
+                self.assertEqual(init.result(), (1, 1))
+                self.assertEqual(result.result(), 409)
+        self.assertEqual(library.describe(self.rows()[0])["title"], "First")
+
+    def test_later_init_failure_keeps_published_fields_protected(self):
+        first = self.source / "January 2026/Togepi Egg Display"
+        shutil.copytree(first, first.with_name("Zoroark"))
+        self.scan()
+        with closing(library.connect(self.home)) as db, db:
+            db.execute("UPDATE projects SET title='Saved'")
+        original = library.initialize_metadata
+        attempts = []
+
+        def fail_second(fd, template):
+            attempts.append(True)
+            if len(attempts) == 2:
+                raise OSError(errno.ENOSPC, "full")
+            return original(fd, template)
+
+        with (
+            patch.object(library, "initialize_metadata", side_effect=fail_second),
+            self.assertRaises(OSError),
+        ):
+            library.refresh_metadata(self.home, self.source, True)
+        rows = self.rows()
+        published = next(
+            row
+            for row in rows
+            if (self.source / row["folder"] / "pokeprints.json").exists()
+        )
+        other = next(row for row in rows if row["id"] != published["id"])
+        self.assertIsNone(other["metadata"])
+        with self.serve() as port, closing(HTTPConnection("127.0.0.1", port)) as client:
+            for row, status in [(published, 409), (other, 200)]:
+                client.request(
+                    "POST",
+                    "/api/projects/" + row["id"] + "/edit",
+                    '{"title":"New title"}',
+                    {
+                        "Origin": f"http://127.0.0.1:{port}",
+                        "Content-Type": "application/json",
+                    },
+                )
+                response = client.getresponse()
+                self.assertEqual(response.status, status)
+                response.read()
+        self.assertEqual(library.refresh_metadata(self.home, self.source, True), (1, 2))
+        self.assertEqual(
+            {library.describe(row)["title"] for row in self.rows()},
+            {"Saved", "New title"},
+        )
+
+    @unittest.skipUnless(sys.platform == "darwin", "uses directory birth time")
+    def test_uniform_remount_keeps_project_id_and_rejects_a_content_mismatch(self):
+        self.scan()
+        row = self.rows()[0]
+        files = json.loads(row["files"])
+        for f in files:
+            f["signature"][0] = (f["signature"][0] - 987) % (1 << 64)
+        inode, birth = row["identity"].split(":")
+        shifted = f"{(int(inode) - 987) % (1 << 64)}:{birth}"
+
+        def remount():
+            with closing(library.connect(self.home)) as db, db:
+                db.execute(
+                    "UPDATE projects SET identity=?, files=?, title='My title'",
+                    (shifted, json.dumps(files)),
+                )
+
+        remount()
+        (self.source / row["folder"] / "added.txt").write_text("new")
+        _, warnings = self.scan()
+        self.assertTrue(any("Verified after drive remount" in w for w in warnings))
+        (same,) = self.rows()
+        self.assertEqual((same["id"], same["title"]), (row["id"], "My title"))
+        remount()
+        path = self.source / row["folder"] / files[0]["path"]
+        original = path.stat()
+        data = path.read_bytes()
+        path.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+        library.os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+        _, warnings = self.scan()
+        self.assertTrue(any("retained separately" in w for w in warnings))
+        previous = next(r for r in self.rows() if r["id"] == row["id"])
+        self.assertTrue(previous["missing"])
+        self.assertEqual(previous["title"], "My title")
+        self.assertIsNone(next(r for r in self.rows() if not r["missing"])["title"])
+
+    @unittest.skipUnless(sys.platform == "darwin", "uses directory birth time")
+    def test_remount_requires_a_previously_hashed_file(self):
+        directory = self.source / "January 2026/Togepi Egg Display"
+        shutil.rmtree(directory)
+        directory.mkdir()
+        (directory / "only.3mf").write_bytes(b"part")
+        self.scan()
+        (row,) = self.rows()
+        files = json.loads(row["files"])
+        self.assertIsNone(files[0]["asset"])
+        files[0]["signature"][0] -= 1
+        ino, birth = row["identity"].split(":")
+        with closing(library.connect(self.home)) as db, db:
+            db.execute(
+                "UPDATE projects SET identity=?,files=?",
+                (f"{int(ino) - 1}:{birth}", json.dumps(files)),
+            )
+        _, warnings = self.scan()
+        self.assertTrue(any("retained separately" in w for w in warnings))
+        self.assertTrue(next(r for r in self.rows() if r["id"] == row["id"])["missing"])
+
+    def test_sidecar_excluded_from_old_and_new_file_lists(self):
+        directory = self.source / "January 2026/Togepi Egg Display"
+        (directory / "PokePrints.json").write_text('{"notes":"Private"}')
+        self.scan()
+        row = self.rows()[0]
+        files = json.loads(row["files"])
+        self.assertFalse(any(f["path"].lower() == "pokeprints.json" for f in files))
+        row["files"] = json.dumps(files + [dict(files[0], path="PokePrints.json")])
+        self.assertEqual(len(library.describe(row, True)["files"]), len(files))
+
+    def test_reload_explains_disconnected_drive_and_moved_project(self):
+        self.scan()
+        row = self.rows()[0]
+        folder = self.source / row["folder"]
+        with self.serve() as port, closing(HTTPConnection("127.0.0.1", port)) as client:
+            for path, message in ((self.source, "Reconnect"), (folder, "Rescan")):
+                target = self.base / "disconnected"
+                path.rename(target)
+                client.request(
+                    "POST",
+                    "/api/projects/" + row["id"] + "/metadata",
+                    "{}",
+                    {
+                        "Origin": f"http://127.0.0.1:{port}",
+                        "Content-Type": "application/json",
+                    },
+                )
+                response = client.getresponse()
+                self.assertEqual(response.status, 409)
+                self.assertIn(message, json.load(response)["error"])
+                target.rename(path)
+
+    def test_hand_edited_metadata_reports_typos_and_normalizes_photo_path(self):
+        self.scan()
+        directory = self.source / self.rows()[0]["folder"]
+        sidecar = directory / "pokeprints.json"
+        sidecar.write_text('{"note":"Typo"}')
+        with self.assertRaisesRegex(
+            ValueError, "pokeprints.json.*unknown fields.*note"
+        ):
+            library.refresh_metadata(self.home, self.source)
+        sidecar.write_text('{"cover":"./Photos/Separate parts.jpg"}')
+        library.refresh_metadata(self.home, self.source)
+        detail = library.describe(self.rows()[0], True)
+        self.assertEqual(detail["chosenCover"], detail["coverPath"])
+        sidecar.unlink()
+        sidecar.mkdir()
+        with self.assertRaisesRegex(ValueError, "pokeprints.json.*regular file"):
+            library.refresh_metadata(self.home, self.source)
+
+    def test_reload_metadata_via_project_editor(self):
+        self.scan()
+        (row,) = self.rows()
+        (self.source / row["folder"] / "pokeprints.json").write_text(
+            '{"title":"My title","pokemon":[]}'
+        )
+        with self.serve() as port, closing(HTTPConnection("127.0.0.1", port)) as client:
+            endpoint = "/api/projects/" + row["id"]
+            headers = {
+                "Origin": f"http://127.0.0.1:{port}",
+                "Content-Type": "application/json",
+            }
+            with library.inventory_lock(self.home):
+                client.request("POST", endpoint + "/metadata", "{}", headers)
+                response = client.getresponse()
+                self.assertEqual(response.status, 409)
+                self.assertIn("running", json.load(response)["error"])
+            for action, payload, expected in [
+                ("metadata", {}, 200),
+                ("edit", {"title": "Ignored"}, 409),
+                ("edit", {"cover": ""}, 200),
+            ]:
+                client.request(
+                    "POST", endpoint + "/" + action, json.dumps(payload), headers
+                )
+                response = client.getresponse()
+                self.assertEqual(response.status, expected)
+                response.read()
+            client.request("GET", endpoint + "?cached=1")
+            detail = json.load(client.getresponse())
+            self.assertEqual((detail["title"], detail["tags"]), ("My title", []))
+
     def test_disconnection_and_interrupted_scan_preserve_inventory(self):
         self.scan()
         original = self.rows()

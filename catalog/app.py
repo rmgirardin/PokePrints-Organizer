@@ -18,12 +18,16 @@ from urllib.parse import parse_qs, urlsplit
 from library import (
     HERE,
     PHOTO,
+    MetadataSourceUnavailable,
     connect,
     describe,
     fingerprint,
     matcher,
     online,
     pokedex,
+    project_files,
+    project_labels,
+    refresh_metadata,
     root_identity,
     scan,
     words,
@@ -66,9 +70,9 @@ def browse(db, group, query):
     group_name = group or "Unassigned"
     terms = {words(query), words(canonical(query))} - {""}
     for row in db.execute(
-        "SELECT id, folder, title, coalesce(tags, detected) AS tags FROM projects ORDER BY folder"
+        "SELECT id, folder, title, tags, detected, metadata FROM projects ORDER BY folder"
     ):
-        tags = json.loads(row["tags"])
+        title, tags, _ = project_labels(row)
         labels = {words(tag) or tag: tag for tag in map(canonical, tags)} or {
             "": "Unassigned"
         }
@@ -76,7 +80,7 @@ def browse(db, group, query):
             group_name = pokedex().get(group, (None, labels[group]))[1]
         if terms:
             searchable = words(
-                " ".join([row["folder"], row["title"] or "", *tags, *labels.values()])
+                " ".join([row["folder"], title, *tags, *labels.values()])
             )
             if not any(term in searchable for term in terms):
                 continue
@@ -253,7 +257,7 @@ class Handler(BaseHTTPRequestHandler):
                 ]
                 return self.respond(200, {"projects": projects, "sources": sources})
             match = re.fullmatch(
-                r"/api/projects/([0-9a-f-]{36})(?:/(edit|reveal|open))?", path
+                r"/api/projects/([0-9a-f-]{36})(?:/(edit|reveal|open|metadata))?", path
             )
             if not match or post != bool(match[2]):
                 return self.respond(404, {"error": "Unknown catalog route."})
@@ -279,8 +283,44 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 return self.respond(400, {"error": "Invalid action data."})
-            files = json.loads(row["files"])
+            if match[2] == "metadata":
+                try:
+                    refresh_metadata(
+                        self.server.home, Path(row["root"]), project_id=row["id"]
+                    )
+                except MetadataSourceUnavailable as exc:
+                    return self.respond(409, {"error": str(exc)})
+                except BlockingIOError:
+                    return self.respond(
+                        409,
+                        {
+                            "error": "A scan or metadata refresh is running. Try again after it finishes."
+                        },
+                    )
+                return self.respond(200, {"ok": True})
+            files = project_files(row)
             if match[2] == "edit":
+                db.execute("BEGIN IMMEDIATE")
+                overrides = json.loads(
+                    db.execute(
+                        "SELECT metadata FROM projects WHERE id=?", (row["id"],)
+                    ).fetchone()[0]
+                    or "{}"
+                )
+                if any(
+                    key in data and field in overrides
+                    for key, field in (
+                        ("title", "title"),
+                        ("tags", "pokemon"),
+                        ("cover", "cover"),
+                    )
+                ):
+                    return self.respond(
+                        409,
+                        {
+                            "error": "Edit this correction in pokeprints.json and refresh the metadata."
+                        },
+                    )
                 changes = {}
                 if "title" in data:
                     title = data["title"]
@@ -383,6 +423,15 @@ def main():
     ingest = commands.add_parser("scan", help="Inventory a read-only source")
     ingest.add_argument("source", type=Path)
     ingest.add_argument("--layout", required=True, choices=("monthly", "sorted"))
+    metadata = commands.add_parser(
+        "metadata", help="Refresh project metadata without scanning models"
+    )
+    metadata.add_argument("source", type=Path)
+    metadata.add_argument(
+        "--init",
+        action="store_true",
+        help="Create missing pokeprints.json files in known project folders",
+    )
     gallery = commands.add_parser(
         "export-gallery", help="Build a standalone, read-only photo snapshot"
     )
@@ -399,6 +448,10 @@ def main():
         else DEFAULT_HOME
     )
     home = (args.data_dir or default).expanduser().resolve()
+    if args.command == "metadata":
+        created, checked = refresh_metadata(home, args.source.expanduser(), args.init)
+        print(f"Created {created} metadata files. Refreshed {checked} projects.")
+        return
     if args.command == "export-gallery":
         print(export_gallery(home, args.previous))
         return

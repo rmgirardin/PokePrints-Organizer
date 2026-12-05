@@ -8,7 +8,7 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
-from library import HERE, scan
+from library import HERE, refresh_metadata, scan
 from snapshot import export_gallery
 
 
@@ -75,3 +75,19 @@ class SnapshotTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "could not be decoded"):
             export_gallery(self.home)
         self.assertEqual(set(first.parent.iterdir()), {first, second, third})
+
+    def test_snapshot_uses_file_corrections_and_omits_private_notes(self):
+        sidecar = self.source / "January 2026/Togepi Egg Display/pokeprints.json"
+        sidecar.write_text(
+            '{"title":"Corrected sculpt","pokemon":["Cleffa"],"notes":"private test note"}'
+        )
+        refresh_metadata(self.home, self.source)
+        self.source.rename(self.root / "Offline")
+        snapshot = export_gallery(self.home)
+        detail = next(
+            (snapshot / "public/tools/pokeprints/projects").glob("*/index.html")
+        ).read_text()
+        self.assertIn("Corrected sculpt", detail)
+        self.assertIn("Cleffa", detail)
+        self.assertNotIn("private test note", detail)
+        self.assertNotIn("pokeprints.json", detail)
