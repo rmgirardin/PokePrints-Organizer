@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-04
-Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 7 · Closed: 9
+Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 0 · Closed: 16
 
 ## Remaining areas from latest audit
 
@@ -50,16 +50,11 @@ Entire project. No audit performed yet.
 
 Verified, but not yet signed by 2 distinct verifiers.
 
-- BUG-037 [P1 · Verified · 1/2 codex] A network drive inode change can split an entire catalog into duplicate projects — After a network remount, a full scan can allocate new IDs to existing projects and strand browser corrections and published links on missing entries. — `catalog/library.py`
-- BUG-034 [P2 · Verified · 1/2 codex] Interrupted initialization leaves an unreadable metadata file — A failed template write blocks subsequent imports and initialization until the partial file is removed by hand. — `catalog/library.py`
-- BUG-035 [P2 · Verified · 1/2 codex] Metadata refresh can clear a correction when a project moves — A folder change during reload can remove a cached correction. During initialization a later replaced folder can also leave earlier templates written before validation fails. — `catalog/library.py`
-- BUG-036 [P2 · Verified · 1/2 codex] Initializing portable corrections can hide a concurrent saved edit — The browser can report a saved correction while initialization copies an older value into the project's authoritative field. — `catalog/library.py`
-- BUG-038 [P3 · Verified · 1/2 codex] The private metadata file can appear in a published inventory — The gallery can list the metadata filename and size as project content, including when exporting an older cached inventory. — `catalog/library.py`
-- BUG-039 [P3 · Verified · 1/2 codex] Invalid Unicode in a correction can hide which file needs repair — During a bulk import the error can omit the path of the metadata file preventing updates. — `catalog/metadata.py`
-- BUG-040 [P3 · Verified · 1/2 codex] Reloading project metadata waits silently for a full scan — An interactive reload can wait for a lengthy archive scan before responding. — `catalog/library.py`
+(none)
 
 ## Closed
 
+- BUG-037 [P1 · Verified · 2/2 codex,claude] A network drive inode change can split an entire catalog into duplicate projects — After a network remount, a full scan can allocate new IDs to existing projects and strand browser corrections and published links on missing entries. — `catalog/library.py`
 - BUG-026 [P2 · Verified · 2/2 codex,claude] Existing archive projects are missing from their Pokémon groups — Nine existing projects appeared under Unassigned. Searching the local catalog for Suicune did not return either Suicine model. — `catalog/library.py`
 - BUG-027 [P2 · Verified · 2/2 codex,claude] Saved species aliases split projects across duplicate groups — Editing a tag to NidoranF hides the project from its canonical group. — `catalog/app.py`
 - BUG-028 [P2 · Verified · 2/2 codex,claude] Viewer code downloads again on each project visit — Every new Parts page transferred the 2.2 MB viewer. Chromium also kept a second browser-cached copy of a 100 MB model. — `catalog/app.py`
@@ -68,4 +63,10 @@ Verified, but not yet signed by 2 distinct verifiers.
 - BUG-031 [P2 · Verified · 2/2 codex,claude] A failed asset stream can write a second HTTP response — An I/O failure after a successful response header can append an error response to the partial file. — `catalog/app.py`
 - BUG-032 [P2 · Verified · 2/2 codex,claude] A delayed save can label the preview with the wrong part — Changing components while a saved edit refreshes the project can make the dropdown name a different part than the rendered model. — `catalog/web/app.js`
 - BUG-033 [P2 · Verified · 2/2 codex,claude] A cached model keeps outdated original-file actions after a save — The browser can offer to open or reveal a missing original while its cached model remains visible. — `catalog/web/app.js`
+- BUG-034 [P2 · Verified · 2/2 codex,claude] Interrupted initialization leaves an unreadable metadata file — A failed template write blocks subsequent imports and initialization until the partial file is removed by hand. — `catalog/library.py`
+- BUG-035 [P2 · Verified · 2/2 codex,claude] Metadata refresh can clear a correction when a project moves — A folder change during reload can remove a cached correction. During initialization a later replaced folder can also leave earlier templates written before validation fails. — `catalog/library.py`
+- BUG-036 [P2 · Verified · 2/2 codex,claude] Initializing portable corrections can hide a concurrent saved edit — The browser can report a saved correction while initialization copies an older value into the project's authoritative field. — `catalog/library.py`
 - BUG-025 [P3 · Verified · 2/2 codex,claude] Rescanning a removed photo leaves its thumbnail on the Mac — A project photo removed during a successful rescan can leave a smaller local copy after the catalog releases the full-size photo. — `catalog/library.py`, `catalog/app.py`
+- BUG-038 [P3 · Verified · 2/2 codex,claude] The private metadata file can appear in a published inventory — The gallery can list the metadata filename and size as project content, including when exporting an older cached inventory. — `catalog/library.py`
+- BUG-039 [P3 · Verified · 2/2 codex,claude] Invalid Unicode in a correction can hide which file needs repair — During a bulk import the error can omit the path of the metadata file preventing updates. — `catalog/metadata.py`
+- BUG-040 [P3 · Verified · 2/2 codex,claude] Reloading project metadata waits silently for a full scan — An interactive reload can wait for a lengthy archive scan before responding. — `catalog/library.py`
