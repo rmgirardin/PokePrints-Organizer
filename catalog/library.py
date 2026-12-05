@@ -477,7 +477,7 @@ def scan_source(db, cache, root, layout, identity, candidates):
                 directory_id,
                 json.dumps(sorted(tags)),
                 json.dumps(files),
-                read_metadata(path),
+                read_metadata(path, files=files),
             )
         )
     if root_identity(root) != identity or any(
@@ -553,7 +553,7 @@ def refresh_metadata(home, root, initialize=False, project_id=None):
             raise MetadataSourceUnavailable(
                 f"Reconnect the previously scanned source: {root}"
             )
-        query = "SELECT id, folder, identity FROM projects WHERE root=? AND missing=0"
+        query = "SELECT id, folder, identity, files FROM projects WHERE root=? AND missing=0"
         params = [str(root)]
         if project_id is not None:
             query += " AND id=?"
@@ -582,7 +582,7 @@ def refresh_metadata(home, root, initialize=False, project_id=None):
 
         if initialize:
             for row in rows:
-                read_metadata(checked_folder(row))
+                read_metadata(checked_folder(row), files=project_files(row))
         staged = []
         created = 0
         for row in rows:
@@ -593,7 +593,7 @@ def refresh_metadata(home, root, initialize=False, project_id=None):
                     raise ValueError(f"Project changed during refresh: {directory}")
                 if initialize:
                     created += initialize_project(db, directory, fd, row["id"])
-                staged.append((read_metadata(directory, fd), row["id"]))
+                staged.append((read_metadata(directory, fd, project_files(row)), row["id"]))
             finally:
                 os.close(fd)
         if not online(source):

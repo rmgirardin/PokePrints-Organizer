@@ -532,6 +532,19 @@ class CatalogTest(unittest.TestCase):
                 ],
             )
 
+    def test_init_checks_all_inventory_paths_before_creating_templates(self):
+        first = self.source / "January 2026/Togepi Egg Display"
+        second = first.with_name("Zoroark")
+        shutil.copytree(first, second)
+        self.scan()
+        (second / "pokeprints.json").write_text(
+            '{"photos":{"missing.jpg":{"category":"Clay"}}}'
+        )
+        with self.assertRaisesRegex(ValueError, "missing.jpg"):
+            library.refresh_metadata(self.home, self.source, initialize=True)
+        self.assertFalse((first / "pokeprints.json").exists())
+        self.assertTrue(all(row["metadata"] is None for row in self.rows()))
+
     def test_interrupted_metadata_init_can_be_retried(self):
         self.scan()
         directory = self.source / self.rows()[0]["folder"]
@@ -561,7 +574,7 @@ class CatalogTest(unittest.TestCase):
         (directory / "pokeprints.json").write_text('{"title":"Saved"}')
         library.refresh_metadata(self.home, self.source)
 
-        def move(path, fd):
+        def move(path, fd, files):
             path.rename(self.base / "moved")
             path.mkdir()
 
