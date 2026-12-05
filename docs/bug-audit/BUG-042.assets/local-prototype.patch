@@ -1,0 +1,259 @@
+--- a/catalog/library.py
++++ b/catalog/library.py
+@@ -391,8 +391,13 @@
+     if not birth:
+         return None
+     inode, stamp = directory_id.split(":", 1)
+-    candidates = [row for row in versions.values() if not row["missing"] and
+-                  row["identity"] and row["identity"].split(":", 1)[1] == stamp]
++    candidates = [
++        row
++        for row in versions.values()
++        if not row["missing"]
++        and row["identity"]
++        and row["identity"].split(":", 1)[1] == stamp
++    ]
+     if not candidates:
+         return None
+     error = f"Cannot verify every file after the drive changed identity: {path}. Prior catalog preserved."
+@@ -408,7 +413,11 @@
+         ino, size, mtime = prior["signature"][:3]
+         if entry["signature"] != [(ino + delta) % (1 << 64), size, mtime]:
+             raise ValueError(error)
+-        if prior["asset"] and not prior.get("stale") and prior["asset"] != entry["asset"]:
++        if (
++            prior["asset"]
++            and not prior.get("stale")
++            and prior["asset"] != entry["asset"]
++        ):
+             raise ValueError(error)
+     return old
+ 
+@@ -455,7 +464,9 @@
+             if previous:
+                 warnings.append(f"Verified after drive remount: {folder}")
+             else:
+-                warnings.append(f"Folder identity changed: {folder}. Previous project retained separately.")
++                warnings.append(
++                    f"Folder identity changed: {folder}. Previous project retained separately."
++                )
+         tags.update(species(path.name))
+         tags.update(file_tags)
+         project_id = previous["id"] if previous else str(uuid.uuid4())
+@@ -489,15 +500,21 @@
+     return len(projects), warnings
+ 
+ 
++class MetadataSourceUnavailable(ValueError):
++    """The previously scanned source or project is unavailable."""
++
++
+ def refresh_metadata(home, root, initialize=False, project_id=None):
+     """Refresh just the catalogued folders and their sidecars without loading assets."""
+-    root = root.resolve(strict=True)
++    root = root.resolve()
+     with inventory_lock(home, wait=project_id is None), closing(connect(home)) as db:
+         source = db.execute(
+             "SELECT * FROM sources WHERE root=?", (str(root),)
+         ).fetchone()
+         if not source or not online(source):
+-            raise ValueError(f"Connect the previously scanned source: {root}")
++            raise MetadataSourceUnavailable(
++                f"Reconnect the previously scanned source: {root}"
++            )
+         # Initialization copies Mac edits into files that take precedence over those edits.
+         if initialize:
+             db.execute("BEGIN IMMEDIATE")
+@@ -508,22 +525,29 @@
+             params.append(project_id)
+         rows = db.execute(query, params).fetchall()
+         if project_id is not None and not rows:
+-            raise ValueError(
++            raise MetadataSourceUnavailable(
+                 "Project is missing. Reconnect the source and scan it again."
+             )
++
+         def checked_folder(row):
+             path = root / row["folder"]
+-            if (
+-                root not in path.parents
+-                or path.resolve(strict=True) != path
+-                or root_identity(path) != row["identity"]
+-            ):
+-                raise ValueError(f"Project moved or changed. Rescan first: {path}")
++            try:
++                matches = (
++                    root in path.parents
++                    and path.resolve(strict=True) == path
++                    and root_identity(path) == row["identity"]
++                )
++            except (FileNotFoundError, NotADirectoryError):
++                matches = False
++            if not matches:
++                raise MetadataSourceUnavailable(
++                    f"Project moved or changed. Rescan first: {path}"
++                )
+             return path
+ 
+         if initialize:
+             for row in rows:
+-                checked_folder(row)
++                read_metadata(checked_folder(row))
+         staged = []
+         created = 0
+         for row in rows:
+--- a/catalog/app.py
++++ b/catalog/app.py
+@@ -17,6 +17,7 @@
+ 
+ from library import (
+     HERE,
++    MetadataSourceUnavailable,
+     PHOTO,
+     connect,
+     describe,
+@@ -284,9 +285,18 @@
+                 return self.respond(400, {"error": "Invalid action data."})
+             if match[2] == "metadata":
+                 try:
+-                    refresh_metadata(self.server.home, Path(row["root"]), project_id=row["id"])
++                    refresh_metadata(
++                        self.server.home, Path(row["root"]), project_id=row["id"]
++                    )
++                except MetadataSourceUnavailable as exc:
++                    return self.respond(409, {"error": str(exc)})
+                 except BlockingIOError:
+-                    return self.respond(409, {"error": "A scan or metadata refresh is running. Try again after it finishes."})
++                    return self.respond(
++                        409,
++                        {
++                            "error": "A scan or metadata refresh is running. Try again after it finishes."
++                        },
++                    )
+                 return self.respond(200, {"ok": True})
+             files = project_files(row)
+             if match[2] == "edit":
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -360,9 +360,11 @@
+     def test_interrupted_metadata_init_can_be_retried(self):
+         self.scan()
+         directory = self.source / self.rows()[0]["folder"]
+-        with patch("metadata.os.fsync", side_effect=OSError(errno.ENOSPC, "disk full")):
+-            with self.assertRaises(OSError):
+-                library.refresh_metadata(self.home, self.source, True)
++        with (
++            patch("metadata.os.fsync", side_effect=OSError(errno.ENOSPC, "disk full")),
++            self.assertRaises(OSError),
++        ):
++            library.refresh_metadata(self.home, self.source, True)
+         self.assertFalse((directory / "pokeprints.json").exists())
+         self.assertEqual(list(directory.glob(".pokeprints-*.tmp")), [])
+         self.assertEqual(library.refresh_metadata(self.home, self.source, True), (1, 1))
+@@ -383,13 +385,16 @@
+         directory = self.source / self.rows()[0]["folder"]
+         (directory / "pokeprints.json").write_text('{"title":"Saved"}')
+         library.refresh_metadata(self.home, self.source)
++
+         def move(path, fd):
+             path.rename(self.base / "moved")
+             path.mkdir()
+-            return None
+-        with patch.object(library, "read_metadata", side_effect=move):
+-            with self.assertRaisesRegex(ValueError, "moved or changed"):
+-                library.refresh_metadata(self.home, self.source)
++
++        with (
++            patch.object(library, "read_metadata", side_effect=move),
++            self.assertRaisesRegex(ValueError, "moved or changed"),
++        ):
++            library.refresh_metadata(self.home, self.source)
+         self.assertEqual(library.describe(self.rows()[0])["title"], "Saved")
+ 
+     def test_init_checks_all_folders_before_writing_templates(self):
+@@ -411,20 +416,34 @@
+             db.execute("UPDATE projects SET title='First'")
+         paused, resume = threading.Event(), threading.Event()
+         initialize = library.initialize_metadata
++
+         def wait_for_edit(fd, project):
+             paused.set()
+             if not resume.wait(5):
+                 raise RuntimeError("Initialization timed out")
+             return initialize(fd, project)
++
+         with self.serve() as port, ThreadPoolExecutor(2) as pool:
++
+             def edit():
+                 with closing(HTTPConnection("127.0.0.1", port)) as client:
+-                    client.request("POST", "/api/projects/" + row["id"] + "/edit",
+-                                   '{"title":"Second"}', {"Origin": f"http://127.0.0.1:{port}",
+-                                   "Content-Type": "application/json"})
++                    client.request(
++                        "POST",
++                        "/api/projects/" + row["id"] + "/edit",
++                        '{"title":"Second"}',
++                        {
++                            "Origin": f"http://127.0.0.1:{port}",
++                            "Content-Type": "application/json",
++                        },
++                    )
+                     return client.getresponse().status
+-            with patch.object(library, "initialize_metadata", side_effect=wait_for_edit):
+-                init = pool.submit(library.refresh_metadata, self.home, self.source, True)
++
++            with patch.object(
++                library, "initialize_metadata", side_effect=wait_for_edit
++            ):
++                init = pool.submit(
++                    library.refresh_metadata, self.home, self.source, True
++                )
+                 self.assertTrue(paused.wait(5))
+                 result = pool.submit(edit)
+                 try:
+@@ -445,10 +464,14 @@
+             f["signature"][0] = (f["signature"][0] - 987) % (1 << 64)
+         inode, birth = row["identity"].split(":")
+         shifted = f"{(int(inode) - 987) % (1 << 64)}:{birth}"
++
+         def remount():
+             with closing(library.connect(self.home)) as db, db:
+-                db.execute("UPDATE projects SET identity=?, files=?, title='My title'",
+-                           (shifted, json.dumps(files)))
++                db.execute(
++                    "UPDATE projects SET identity=?, files=?, title='My title'",
++                    (shifted, json.dumps(files)),
++                )
++
+         remount()
+         _, warnings = self.scan()
+         self.assertTrue(any("Verified after drive remount" in w for w in warnings))
+@@ -474,6 +497,28 @@
+         self.assertFalse(any(f["path"].lower() == "pokeprints.json" for f in files))
+         row["files"] = json.dumps(files + [dict(files[0], path="PokePrints.json")])
+         self.assertEqual(len(library.describe(row, True)["files"]), len(files))
++
++    def test_reload_explains_disconnected_drive_and_moved_project(self):
++        self.scan()
++        row = self.rows()[0]
++        folder = self.source / row["folder"]
++        with self.serve() as port, closing(HTTPConnection("127.0.0.1", port)) as client:
++            for path, message in ((self.source, "Reconnect"), (folder, "Rescan")):
++                target = self.base / "disconnected"
++                path.rename(target)
++                client.request(
++                    "POST",
++                    "/api/projects/" + row["id"] + "/metadata",
++                    "{}",
++                    {
++                        "Origin": f"http://127.0.0.1:{port}",
++                        "Content-Type": "application/json",
++                    },
++                )
++                response = client.getresponse()
++                self.assertEqual(response.status, 409)
++                self.assertIn(message, json.load(response)["error"])
++                target.rename(path)
+ 
+     def test_reload_metadata_via_project_editor(self):
+         self.scan()
