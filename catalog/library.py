@@ -17,7 +17,13 @@ from contextlib import closing, contextmanager
 from functools import lru_cache
 from pathlib import Path
 
-from metadata import FILENAME, initialize_metadata, metadata_template, read_metadata
+from metadata import (
+    FILENAME,
+    PHOTO_CATEGORIES,
+    initialize_metadata,
+    metadata_template,
+    read_metadata,
+)
 
 HERE = Path(__file__).resolve().parent
 PHOTO = {
@@ -477,7 +483,7 @@ def scan_source(db, cache, root, layout, identity, candidates):
                 directory_id,
                 json.dumps(sorted(tags)),
                 json.dumps(files),
-                read_metadata(path),
+                read_metadata(path, files=files),
             )
         )
     if root_identity(root) != identity or any(
@@ -553,7 +559,7 @@ def refresh_metadata(home, root, initialize=False, project_id=None):
             raise MetadataSourceUnavailable(
                 f"Reconnect the previously scanned source: {root}"
             )
-        query = "SELECT id, folder, identity FROM projects WHERE root=? AND missing=0"
+        query = "SELECT id, folder, identity, files FROM projects WHERE root=? AND missing=0"
         params = [str(root)]
         if project_id is not None:
             query += " AND id=?"
@@ -582,7 +588,7 @@ def refresh_metadata(home, root, initialize=False, project_id=None):
 
         if initialize:
             for row in rows:
-                read_metadata(checked_folder(row))
+                read_metadata(checked_folder(row), files=project_files(row))
         staged = []
         created = 0
         for row in rows:
@@ -593,7 +599,7 @@ def refresh_metadata(home, root, initialize=False, project_id=None):
                     raise ValueError(f"Project changed during refresh: {directory}")
                 if initialize:
                     created += initialize_project(db, directory, fd, row["id"])
-                staged.append((read_metadata(directory, fd), row["id"]))
+                staged.append((read_metadata(directory, fd, project_files(row)), row["id"]))
             finally:
                 os.close(fd)
         if not online(source):
@@ -623,19 +629,61 @@ def project_files(row):
     return [f for f in json.loads(row["files"]) if f["path"].casefold() != FILENAME]
 
 
-def describe(row, detail=False):
+def describe(row, detail=False, member=None):
     files = project_files(row)
     title, tags, metadata = project_labels(row)
     chosen_cover = metadata.get("cover", row["cover"])
+    members = metadata.get("members", {})
+    parent_title = title
+    shared_paths = set(metadata.get("shared", []))
+    shared = [f for f in files if f["path"] in shared_paths]
+    if member is not None:
+        selection = members[member]
+        title, tags = selection["title"], selection["pokemon"]
+        allowed = set(selection["files"])
+        files = [f for f in files if f["path"] in allowed]
+        # A collection cover may be a group shot. Rank the member's own photos.
+        chosen_cover = None
+    elif metadata.get("joint"):
+        standalone_files = {p for m in members.values() for p in m["files"]}
+        exclusive = standalone_files - shared_paths
+        files = [f for f in files if f["path"] not in exclusive]
+    photo_info = metadata.get("photos", {})
     photos = [f for f in files if (f["mime"] or "").startswith("image/") and f["asset"]]
+    shared_photos = []
+
+    def category(f):
+        return photo_info.get(f["path"], {}).get("category", "Other")
+
+    if member and not any(category(f) == "Full renders" for f in photos):
+        shared_photos = [
+            f
+            for f in shared
+            if f["asset"] and f["path"] not in allowed
+            and (not photos or category(f) == "Full renders")
+            and set(tags).intersection(photo_info.get(f["path"], {}).get("pokemon", []))
+        ]
+        photos = photos + shared_photos
     cover = next((f for f in photos if f["path"] == chosen_cover), None)
     if not cover and photos:
 
         def cover_rank(photo):
             tokens = set(words(Path(photo["path"]).stem).split())
             return (
+                PHOTO_CATEGORIES.index(category(photo)),
+                bool(
+                    member
+                    and photo["path"] in shared_paths
+                    and photo["path"] != metadata.get("cover")
+                ),
                 "cover" not in tokens,
-                not tokens.intersection({"color", "col"}),
+                bool(
+                    member
+                    and photo_info.get(photo["path"], {}).get("pokemon")
+                    and set(photo_info[photo["path"]]["pokemon"]) != set(tags)
+                ),
+                not tokens.intersection({"color", "col", "render"}),
+                not tokens.intersection({"1", "01"}),
                 photo["path"],
             )
 
@@ -652,8 +700,27 @@ def describe(row, detail=False):
         "cover": cover["asset"] if cover else None,
         "coverExt": Path(cover["path"]).suffix.lower()[1:] if cover else None,
     }
+    if member is not None:
+        data.update(member=member, collection=parent_title)
     if detail:
         data.update(
+            joint=bool(metadata.get("joint")),
+            keywords=metadata.get("keywords", []),
+            sharedPhotos=[
+                {k: f[k] for k in ("path", "asset", "mime", "stale") if k in f}
+                for f in shared_photos
+            ],
+            sharedPaths=[f["path"] for f in shared],
+            members=[
+                {"key": k, "title": m["title"], "pokemon": m["pokemon"],
+                 "speciesKeys": [words(s) for s in m["pokemon"]]}
+                for k, m in members.items()
+            ],
+            photos={
+                f["path"]: photo_info[f["path"]]
+                for f in photos
+                if f["path"] in photo_info
+            },
             files=[
                 dict(
                     {k: v for k, v in f.items() if k != "signature"},

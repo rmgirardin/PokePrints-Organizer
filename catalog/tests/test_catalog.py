@@ -148,6 +148,82 @@ class CatalogTest(unittest.TestCase):
             self.assertNotIn("files", selected[0])
             self.assertEqual(app.browse(db, "", "")["projects"][0]["title"], "Unknown")
 
+    def test_themed_members_and_photo_categories_survive_an_offline_refresh(self):
+        self.scan()
+        row = self.rows()[0]
+        sidecar = self.source / row["folder"] / "pokeprints.json"
+        full, clay = "Photos/Separate parts.jpg", "Photos/Cover.jpg"
+        model, stand = "Parts/01 - Egg.stl", "Parts/02 - Shell stand.stl"
+        data = {
+            "keywords": ["holiday"],
+            "shared": [full],
+            "photos": {
+                full: {"category": "Full renders", "pokemon": ["Togepi"]},
+                clay: {"category": "Clay", "pokemon": ["Togepi"]},
+            },
+            "members": {
+                "egg": {"title": "Egg", "pokemon": ["Togepi"], "files": [model]},
+                "stand": {
+                    "title": "Stand",
+                    "pokemon": ["Togepi"],
+                    "files": [stand, clay],
+                },
+            },
+        }
+        sidecar.write_text(json.dumps(data))
+        library.refresh_metadata(self.home, self.source)
+        row = self.rows()[0]
+        self.assertEqual(library.describe(row, True)["coverPath"], full)
+        egg = library.describe(row, True, "egg")
+        self.assertEqual([f["path"] for f in egg["files"]], [model])
+        self.assertEqual(egg["coverPath"], full)
+        self.assertEqual(egg["sharedPaths"], [full])
+        self.assertEqual([f["path"] for f in egg["sharedPhotos"]], [full])
+        self.assertEqual(library.describe(row, True, "stand")["coverPath"], full)
+        data["members"]["egg"]["files"] = ["missing.stl"]
+        sidecar.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "missing.stl"):
+            library.refresh_metadata(self.home, self.source)
+        self.source.rename(self.base / "Offline")
+        with closing(library.connect(self.home)) as db:
+            self.assertEqual(app.browse(db, None, "holiday")["groups"][0]["count"], 1)
+            entries = app.browse(db, "togepi", "holiday")["projects"]
+            self.assertEqual(len(entries), 1)
+            self.assertNotIn("member", entries[0])
+            self.assertEqual({p["id"] for p in entries}, {row["id"]})
+
+    def test_joint_project_has_one_browse_card_and_separate_standalone_files(self):
+        self.scan()
+        row = self.rows()[0]
+        sidecar = self.source / row["folder"] / "pokeprints.json"
+        model, photo = "Parts/01 - Egg.stl", "Photos/Cover.jpg"
+        metadata = {
+            "joint": True,
+            "pokemon": ["Togepi", "Eevee"],
+            "members": {
+                "togepi": {"title": "Togepi standalone", "pokemon": ["Togepi"], "files": [model, photo]},
+            },
+        }
+        sidecar.write_text(json.dumps(metadata))
+        library.refresh_metadata(self.home, self.source)
+        with closing(library.connect(self.home)) as db:
+            for species in ("togepi", "eevee"):
+                card, = app.browse(db, species, "")["projects"]
+                self.assertEqual(card["id"], row["id"])
+                self.assertNotIn("member", card)
+        row = self.rows()[0]
+        statue = library.describe(row, True)
+        solo = library.describe(row, True, "togepi")
+        self.assertTrue(statue["joint"])
+        self.assertEqual(statue["members"][0]["speciesKeys"], ["togepi"])
+        self.assertFalse({model, photo}.intersection(f["path"] for f in statue["files"]))
+        self.assertEqual({f["path"] for f in solo["files"]}, {model, photo})
+        self.assertNotEqual(statue["coverPath"], solo["coverPath"])
+        metadata["members"]["togepi"]["pokemon"] = ["Mew"]
+        sidecar.write_text(json.dumps(metadata))
+        with self.assertRaisesRegex(ValueError, "standalone species"):
+            library.refresh_metadata(self.home, self.source)
+
     def test_cached_browse_and_detail_do_not_probe_disconnected_source(self):
         self.scan()
         (row,) = self.rows()
@@ -532,6 +608,19 @@ class CatalogTest(unittest.TestCase):
                 ],
             )
 
+    def test_init_checks_all_inventory_paths_before_creating_templates(self):
+        first = self.source / "January 2026/Togepi Egg Display"
+        second = first.with_name("Zoroark")
+        shutil.copytree(first, second)
+        self.scan()
+        (second / "pokeprints.json").write_text(
+            '{"photos":{"missing.jpg":{"category":"Clay"}}}'
+        )
+        with self.assertRaisesRegex(ValueError, "missing.jpg"):
+            library.refresh_metadata(self.home, self.source, initialize=True)
+        self.assertFalse((first / "pokeprints.json").exists())
+        self.assertTrue(all(row["metadata"] is None for row in self.rows()))
+
     def test_interrupted_metadata_init_can_be_retried(self):
         self.scan()
         directory = self.source / self.rows()[0]["folder"]
@@ -561,7 +650,7 @@ class CatalogTest(unittest.TestCase):
         (directory / "pokeprints.json").write_text('{"title":"Saved"}')
         library.refresh_metadata(self.home, self.source)
 
-        def move(path, fd):
+        def move(path, fd, files):
             path.rename(self.base / "moved")
             path.mkdir()
 

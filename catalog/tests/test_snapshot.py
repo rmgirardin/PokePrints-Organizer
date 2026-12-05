@@ -56,6 +56,52 @@ class SnapshotTest(unittest.TestCase):
             )
         )
 
+    def test_collection_pages_keep_member_photos_and_links_after_export(self):
+        directory = self.source / "January 2026/Togepi Egg Display"
+        photo, group = "Photos/Cover.jpg", "Photos/Separate parts.jpg"
+        (directory / "pokeprints.json").write_text(
+            json.dumps(
+                {
+                    "photos": {
+                        photo: {"category": "Clay", "pokemon": ["Togepi"]},
+                        group: {
+                            "category": "Full renders",
+                            "pokemon": ["Togepi", "Eevee"],
+                        },
+                    },
+                    "shared": [group],
+                    "members": {
+                        "egg": {
+                            "title": "Holiday Egg",
+                            "pokemon": ["Togepi"],
+                            "files": [photo, "Parts/01 - Egg.stl"],
+                        },
+                        "stand": {
+                            "title": "Holiday Stand",
+                            "pokemon": ["Eevee"],
+                            "files": ["Parts/02 - Shell stand.stl"],
+                        },
+                    },
+                }
+            )
+        )
+        refresh_metadata(self.home, self.source)
+        site = export_gallery(self.home) / "public/tools/pokeprints"
+        index = (site / "index.html").read_text()
+        parent = next((site / "projects").iterdir())
+        egg = (parent / "egg/index.html").read_text()
+        stand = (parent / "stand/index.html").read_text()
+        self.assertIn("Holiday Egg", index)
+        self.assertIn("Holiday Stand", index)
+        self.assertIn("Related", egg)
+        self.assertIn(f"{parent.name}/stand/", egg)
+        self.assertIn("?member=egg", egg)
+        self.assertIn("<h2>Clay</h2>", egg)
+        self.assertNotIn("Parts/02", egg)
+        self.assertIn("Collection photo", stand)
+        self.assertIn("<h2>Full renders</h2>", stand)
+        self.assertIn("In this collection", (parent / "index.html").read_text())
+
     def test_previous_release_and_failed_export(self):
         first = export_gallery(self.home)
         (next(self.source.rglob("Separate parts.jpg"))).unlink()

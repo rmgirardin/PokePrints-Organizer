@@ -4,16 +4,94 @@ import ctypes
 import errno
 import json
 import os
+import re
 import stat
 import sys
 import uuid
 from pathlib import PurePosixPath
 
 FILENAME = "pokeprints.json"
-FIELDS = ("title", "pokemon", "cover", "notes")
+FIELDS = ("title", "pokemon", "cover", "notes", "keywords", "members", "photos", "shared", "joint")
+PHOTO_CATEGORIES = ("Full renders", "Clay", "Other")
 
 
-def read_metadata(directory, directory_fd=None):
+def names(value, field):
+    if not isinstance(value, list) or any(
+        not isinstance(name, str) or not name.strip() or len(name) > 128
+        for name in value
+    ):
+        raise ValueError(f"{field} must be a list of names")
+    return list(dict.fromkeys(name.strip() for name in value))
+
+
+def relative_path(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("expected a project-relative path")
+    path = PurePosixPath(value)
+    if (
+        path.is_absolute()
+        or path.as_posix() != value
+        or value == "."
+        or ".." in path.parts
+        or "\\" in value
+    ):
+        raise ValueError(f"invalid project-relative path: {value}")
+    return value
+
+
+def validate_inventory(fields, files):
+    paths = {entry["path"]: entry for entry in files}
+    for path in fields.get("photos", {}):
+        if not (paths.get(path, {}).get("mime") or "").startswith("image/"):
+            raise ValueError(f"photo absent from inventory: {path}")
+    missing_shared = set(fields.get("shared", [])) - paths.keys()
+    if missing_shared:
+        raise ValueError(f"shared files absent from inventory: {sorted(missing_shared)}")
+    for key, member in fields.get("members", {}).items():
+        missing = set(member["files"]) - paths.keys()
+        if missing:
+            raise ValueError(f"{key}: files absent from inventory: {sorted(missing)}")
+
+
+def validate_members(value, joint):
+    minimum = 1 if joint else 2
+    if not isinstance(value, dict) or len(value) < minimum:
+        raise ValueError(f"members must contain at least {minimum} named entries")
+    for key, member in value.items():
+        if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", key):
+            raise ValueError(f"invalid member key: {key}")
+        if not isinstance(member, dict) or member.keys() != {
+            "title",
+            "pokemon",
+            "files",
+        }:
+            raise ValueError(f"{key}: expected title, pokemon and files")
+        title = member["title"]
+        if not isinstance(title, str) or not 0 < len(title.strip()) <= 512:
+            raise ValueError(f"{key}: expected a member title")
+        member["pokemon"] = names(member["pokemon"], "pokemon")
+        paths = member["files"]
+        if not member["pokemon"] or not isinstance(paths, list) or not paths:
+            raise ValueError(f"{key}: expected species and member files")
+        member["files"] = list(dict.fromkeys(relative_path(path) for path in paths))
+
+
+def validate_photos(value):
+    if not isinstance(value, dict):
+        raise TypeError("photos must map photo paths to categories and species")
+    for path, photo in value.items():
+        relative_path(path)
+        if (
+            not isinstance(photo, dict)
+            or photo.keys() - {"category", "pokemon"}
+            or photo.get("category") not in PHOTO_CATEGORIES
+        ):
+            raise ValueError(f"{path}: expected Full renders, Clay or Other")
+        if "pokemon" in photo:
+            photo["pokemon"] = names(photo["pokemon"], "pokemon")
+
+
+def read_metadata(directory, directory_fd=None, files=None):
     path = directory / FILENAME
     try:
         fd = os.open(
@@ -42,14 +120,22 @@ def read_metadata(directory, directory_fd=None):
                 f"unknown fields {sorted(unknown)!r}; allowed fields are {', '.join(FIELDS)}"
             )
         fields = {k: v for k, v in data.items() if v is not None}
+        joint = fields.get("joint", False)
+        if "joint" in fields and (joint is not True or "members" not in fields):
+            raise ValueError("joint requires true and standalone members")
         for key, value in fields.items():
-            if key == "pokemon":
-                if not isinstance(value, list) or any(
-                    not isinstance(s, str) or not s.strip() or len(s) > 128
-                    for s in value
-                ):
-                    raise ValueError("pokemon must be a list of names")
-                fields[key] = list(dict.fromkeys(s.strip() for s in value))
+            if key in ("pokemon", "keywords"):
+                fields[key] = names(value, key)
+            elif key == "shared":
+                if not isinstance(value, list) or "members" not in fields:
+                    raise ValueError("shared requires members and a list of file paths")
+                fields[key] = list(dict.fromkeys(relative_path(path) for path in value))
+            elif key == "members":
+                validate_members(value, joint)
+            elif key == "joint":
+                continue
+            elif key == "photos":
+                validate_photos(value)
             elif not isinstance(value, str):
                 raise ValueError(f"{key} must be text")
             elif key == "title" and (not value.strip() or len(value) > 512):
@@ -67,6 +153,22 @@ def read_metadata(directory, directory_fd=None):
                 ):
                     raise ValueError("cover must be a project-relative photo path")
                 fields[key] = cover.as_posix()
+        if "members" in fields:
+            owned = {p for m in fields["members"].values() for p in m["files"]}
+            if not joint and owned.intersection(fields.get("shared", [])):
+                raise ValueError("a shared file cannot also belong to a member")
+            member_species = {
+                s for m in fields["members"].values() for s in m["pokemon"]
+            }
+            if joint:
+                depicted = set(fields.get("pokemon", []))
+                if len(depicted) < 2 or not member_species <= depicted:
+                    raise ValueError("standalone species must belong to the joint model")
+            elif "pokemon" in fields and set(fields["pokemon"]) != member_species:
+                raise ValueError("collection pokemon must match the species in members")
+            fields.setdefault("pokemon", sorted(member_species))
+        if files is not None:
+            validate_inventory(fields, files)
         result = json.dumps(fields, ensure_ascii=False)
         result.encode("utf-8")  # SQLite text must contain valid Unicode scalar values.
         return result

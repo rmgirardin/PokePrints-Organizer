@@ -34,7 +34,7 @@ npm start
 
 Open [PokePrints on this Mac](http://127.0.0.1:8765/), select **Togepi**, then **Togepi Egg Display**, and choose **Parts**. Drag to rotate, Shift-drag to pan, scroll or pinch to zoom, or focus the viewer and use the arrow and plus/minus keys. The sample contains two synthetic STL solids and two renders of those models. npm downloads the viewer once. Subsequent launches work offline.
 
-The home page groups projects by Pokémon. A project with several species appears under each one. Projects without a species are under **Unassigned**. Browsing uses the Mac’s saved inventory and a bundled [Pokémon Showdown sprite sheet](https://play.pokemonshowdown.com/sprites/pokemonicons-sheet.png). Opening a species loads project thumbnails and shows how many STL files each project contains. The automatic cover favors a named cover, then a color render. Opening **Parts** shows the component list. STL previews load from the Mac cache. For a part larger than 25 MiB, choose **Load preview** or select the file to inspect it. Scanning, **Show in Finder**, and **Open file** access the original source.
+The home page groups projects by Pokémon. A project with several species appears under each one. Projects without a species are under **Unassigned**. Browsing uses the Mac’s saved inventory and a bundled [Pokémon Showdown sprite sheet](https://play.pokemonshowdown.com/sprites/pokemonicons-sheet.png). Opening a species loads project thumbnails and shows how many STL files each project contains. The automatic cover prefers a full render when photos have categories. Within a category it favors a named cover, then a color render. Opening **Parts** shows the component list. STL previews load from the Mac cache. For a part larger than 25 MiB, choose **Load preview** or select the file to inspect it. Scanning, **Show in Finder**, and **Open file** access the original source.
 
 The main collection is `/Volumes/PhotoVault/MyPokePrints` on pi-NAS. Each month contains project folders. From `catalog/`, scan it when the share is mounted, then open the local catalog:
 
@@ -106,6 +106,26 @@ Each project can have a UTF-8 file named `pokeprints.json` alongside its photos 
 ```
 
 Use the actual project-relative filename for the cover. Each field is optional. A value in the file takes precedence over a saved catalog edit. Removing the field or setting it to `null` restores the catalog value. An empty Pokémon list explicitly puts the project in **Unassigned**. Notes appear only in the local project view.
+
+Use the project's `pokemon` list for the species depicted in the print. A joint sculpture such as Gen 1 Statue appears under Bulbasaur, Charmander and Squirtle with the same photos and parts. List costume inspirations, forms, themes and printing options in `keywords`. You can search for these in the local catalog.
+
+For a set of separately printable designs, add `members` to the same sidecar. Give each member a stable lowercase key such as `pikachu`, a display `title`, its own `pokemon` list and a `files` list of exact relative paths. Include the member's models, slicer files and individual photos. The collection's species are the union of its members. Each member has a **Related** section linking to its siblings. List group renders, combined plates and common parts in the optional `shared` array. These appear under **Shared collection files**. New or unassigned files remain in the parent inventory. A set of variants of one species gets a single browse card. Open it to choose a design.
+
+For a joint model that also includes complete individual prints, set `"joint": true`, list every species in the assembled piece under `pokemon`, and use `members` for the standalone designs. Assign their dedicated models and photos by exact file path. The remaining files belong to the joint model. If the statue and a standalone use the same body or accessory, list that path in both the member and `shared`. The catalog shows one statue entry under each depicted Pokémon. On its page, **Standalone** lists prints of the Pokémon you browsed and **Related** lists the others. Opening the statue directly shows all its standalone options together.
+
+Use `photos` to record what each image shows. A finished color or material render belongs in **Full renders**, an unpainted sculpt view in **Clay**, and an assembly diagram, exploded view, slicer screenshot or physical print photo in **Other**. List the Pokémon pictured in each image. A gallery image can show a Pokémon whose model lives in another folder. For example:
+
+```json
+{
+  "photos": {
+    "pikachu render 1 copy.jpg": {"category": "Full renders", "pokemon": ["Pikachu"]},
+    "pikachu clay copy.jpg": {"category": "Clay", "pokemon": ["Pikachu"]},
+    "assembly.jpg": {"category": "Other", "pokemon": []}
+  }
+}
+```
+
+The Photos tab opens on the cover. Select a category to change views or use **Pokémon in photo** to narrow a mixed album. When a member has no individual full render, the catalog can show a labeled collection photo that includes its species. Open **View full collection** to edit the parent project or reload its sidecar.
 
 After saving the file, open **Edit project → Reload metadata file**. The index and project use the refreshed corrections, including when PhotoVault is later disconnected. Editable fields in the browser continue to save on the Mac. Fields set in the JSON file are edited there.
 
