@@ -1,0 +1,123 @@
+--- a/catalog/metadata.py
++++ b/catalog/metadata.py
+@@ -22,17 +22,25 @@
+         )
+     except FileNotFoundError:
+         return None
++    except OSError as exc:
++        raise ValueError(f"{path}: {exc.strerror}") from exc
+     try:
++        if not stat.S_ISREG(os.fstat(fd).st_mode):
++            os.close(fd)
++            raise ValueError("expected a regular file")
+         with os.fdopen(fd, "rb") as stream:
+-            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+-                raise ValueError("expected a regular file")
+             content = stream.read(65537)
+         if len(content) > 65536:
+             raise ValueError("metadata exceeds 64 KiB")
+         data = json.loads(content.decode("utf-8-sig"))
+         if not isinstance(data, dict):
+             raise TypeError("expected a JSON object")
+-        fields = {k: v for k, v in data.items() if k in FIELDS and v is not None}
++        unknown = data.keys() - set(FIELDS)
++        if unknown:
++            raise ValueError(
++                f"unknown fields {sorted(unknown)!r}; allowed fields are {', '.join(FIELDS)}"
++            )
++        fields = {k: v for k, v in data.items() if v is not None}
+         for key, value in fields.items():
+             if key == "pokemon":
+                 if not isinstance(value, list) or any(
+@@ -45,12 +53,19 @@
+                 raise ValueError(f"{key} must be text")
+             elif key == "title" and (not value.strip() or len(value) > 512):
+                 raise ValueError("title must be 1 to 512 characters")
+-            elif key == "cover" and (
+-                not value
+-                or PurePosixPath(value).is_absolute()
+-                or ".." in PurePosixPath(value).parts
+-            ):
+-                raise ValueError("cover must be a project-relative photo path")
++            elif key == "title":
++                fields[key] = value.strip()
++            elif key == "cover":
++                cover = PurePosixPath(value)
++                if (
++                    not value.strip()
++                    or cover == PurePosixPath(".")
++                    or cover.is_absolute()
++                    or ".." in cover.parts
++                    or "\\" in value
++                ):
++                    raise ValueError("cover must be a project-relative photo path")
++                fields[key] = cover.as_posix()
+         result = json.dumps(fields, ensure_ascii=False)
+         result.encode("utf-8")  # SQLite text must contain valid Unicode scalar values.
+         return result
+@@ -65,12 +80,12 @@
+         return False
+     except FileNotFoundError:
+         pass
+-    template = dict(
+-        title=row["title"],
+-        pokemon=json.loads(row["tags"]) if row["tags"] else None,
+-        cover=row["cover"],
+-        notes=None,
+-    )
++    template = {
++        "title": row["title"],
++        "pokemon": json.loads(row["tags"]) if row["tags"] else None,
++        "cover": row["cover"],
++        "notes": None,
++    }
+     content = (json.dumps(template, ensure_ascii=False, indent=2) + "\n").encode()
+     if len(content) > 65536:
+         raise ValueError("Existing corrections exceed the 64 KiB metadata limit.")
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -520,6 +520,24 @@
+                 self.assertIn(message, json.load(response)["error"])
+                 target.rename(path)
+ 
++    def test_hand_edited_metadata_reports_typos_and_normalizes_photo_path(self):
++        self.scan()
++        directory = self.source / self.rows()[0]["folder"]
++        sidecar = directory / "pokeprints.json"
++        sidecar.write_text('{"note":"Typo"}')
++        with self.assertRaisesRegex(
++            ValueError, "pokeprints.json.*unknown fields.*note"
++        ):
++            library.refresh_metadata(self.home, self.source)
++        sidecar.write_text('{"cover":"./Photos/Separate parts.jpg"}')
++        library.refresh_metadata(self.home, self.source)
++        detail = library.describe(self.rows()[0], True)
++        self.assertEqual(detail["chosenCover"], detail["coverPath"])
++        sidecar.unlink()
++        sidecar.mkdir()
++        with self.assertRaisesRegex(ValueError, "pokeprints.json.*regular file"):
++            library.refresh_metadata(self.home, self.source)
++
+     def test_reload_metadata_via_project_editor(self):
+         self.scan()
+         (row,) = self.rows()
+--- a/catalog/web/app.js
++++ b/catalog/web/app.js
+@@ -377,6 +377,7 @@
+   const form = $("editor");
+   $("project-notes").textContent = project.notes || "";
+   $("project-notes").hidden = !project.notes;
++  $("cover-status").hidden = !project.chosenCover || project.chosenCover === project.coverPath;
+   $("metadata-location").textContent = "Metadata file: " + project.root + "/" + project.folder + "/pokeprints.json";
+   function editorChanges() {
+     const changes = {};
+--- a/catalog/web/index.html
++++ b/catalog/web/index.html
+@@ -47,6 +47,7 @@
+         <p class="meta" id="project-meta"></p>
+         <p class="meta" id="location"></p>
+         <p id="project-notes" hidden></p>
++        <p id="cover-status" hidden>The chosen cover is unavailable. Check its project-relative filename.</p>
+         <form id="editor" hidden>
+           <p class="meta" id="metadata-location"></p>
+           <p class="meta">Save changes here for this Mac. To keep a correction with the models, edit the metadata file and reload it.</p>
