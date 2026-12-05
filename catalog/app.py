@@ -20,10 +20,10 @@ from library import (
     OPENABLE,
     PHOTO,
     MetadataSourceUnavailable,
+    canonical_species,
     connect,
     describe,
     fingerprint,
-    matcher,
     online,
     pokedex,
     project_files,
@@ -31,15 +31,20 @@ from library import (
     refresh_metadata,
     root_identity,
     scan,
+    species_groups,
     words,
 )
 from snapshot import export_gallery
 
 DEFAULT_HOME = Path.home() / "Library/Application Support/PokePrints"
+NAS_VOLUME = Path("/Volumes/PhotoVault")
+GALLERY_ORIGIN = "https://girard.in"
+NAS_PROBE = threading.Lock()
 SAMPLE = HERE / "sample"
 # Fixed lanes bound converter processes and give identical photo keys the same lock.
 THUMBNAIL_LOCKS = tuple(threading.Lock() for _ in range(4))
 STATIC = {
+    "/switch.js": ("gallery/switch.js", "text/javascript"),
     "/": ("web/index.html", "text/html; charset=utf-8"),
     "/app.js": ("web/app.js", "text/javascript"),
     "/viewer.js": ("web/viewer.js", "text/javascript"),
@@ -61,22 +66,15 @@ for filename in (
 def browse(db, group, query):
     groups = {}
     projects = []
-    _, aliases = matcher()
-
-    def canonical(tag):
-        return aliases.get(words(tag), tag)
-
     if group:
-        group = words(canonical(group)) or group
+        group = words(canonical_species(group)) or group
     group_name = group or "Unassigned"
-    terms = {words(query), words(canonical(query))} - {""}
+    terms = {words(query), words(canonical_species(query))} - {""}
     for row in db.execute(
         "SELECT id, folder, title, tags, detected, metadata FROM projects ORDER BY folder"
     ):
         title, tags, _ = project_labels(row)
-        labels = {words(tag) or tag: tag for tag in map(canonical, tags)} or {
-            "": "Unassigned"
-        }
+        labels = species_groups(tags)
         if group is not None and group in labels:
             group_name = pokedex().get(group, (None, labels[group]))[1]
         if terms:
@@ -113,6 +111,21 @@ def browse(db, group, query):
             for r in db.execute("SELECT root, scanned, warnings FROM sources")
         ],
     }
+
+
+def nas_available(db, project_id=None):
+    if project_id is None:
+        sources = db.execute("SELECT root, identity FROM sources")
+    else:
+        sources = db.execute(
+            "SELECT s.root, s.identity FROM sources s JOIN projects p ON p.root=s.root "
+            "WHERE p.id=? AND p.missing=0",
+            (project_id,),
+        )
+    return any(
+        Path(source["root"]).is_relative_to(NAS_VOLUME) and online(source)
+        for source in sources
+    )
 
 
 def thumbnail(home, key):
@@ -157,14 +170,16 @@ def thumbnail(home, key):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def respond(self, status, payload, mime="application/json"):
+    def respond(self, status, payload, mime="application/json", headers=()):
         if mime == "application/json":
             payload = json.dumps(payload, ensure_ascii=False).encode()
-        self.headers_for(status, mime, len(payload), "no-store")
+        self.headers_for(status, mime, len(payload), "no-store", headers=headers)
         self.wfile.write(payload)
 
-    def headers_for(self, status, mime, size, cache_policy, etag=None):
+    def headers_for(self, status, mime, size, cache_policy, etag=None, headers=()):
         self.send_response(status)
+        for name, value in headers:
+            self.send_header(name, value)
         self.send_header("Content-Type", mime)
         if size is not None:
             self.send_header("Content-Length", str(size))
@@ -203,6 +218,23 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(
                 403, {"error": "Use the local catalog for this action."}
             )
+        if not post and path == "/api/gallery-ready":
+            origin = self.headers.get("Origin")
+            if origin is not None and origin not in {GALLERY_ORIGIN, "http://" + host}:
+                return self.respond(403, {"error": "Unexpected gallery origin."})
+            headers = (("Access-Control-Allow-Origin", GALLERY_ORIGIN), ("Vary", "Origin"))
+            ready = False
+            if self.server.home == DEFAULT_HOME.resolve():
+                # A browser timeout cannot cancel a filesystem call on a stalled mount.
+                if not NAS_PROBE.acquire(timeout=0.1):
+                    return self.respond(503, {"error": "Source check busy."}, headers=headers)
+                try:
+                    with closing(sqlite3.connect(self.server.home / "catalog.sqlite3")) as db:
+                        db.row_factory = sqlite3.Row
+                        ready = nas_available(db, params.get("project", [None])[0])
+                finally:
+                    NAS_PROBE.release()
+            return self.respond(200, {"ready": ready}, headers=headers)
         if not post and path == "/api/status":
             return self.respond(
                 200,

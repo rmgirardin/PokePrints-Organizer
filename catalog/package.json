@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "start": "python3 app.py demo",
-    "test": "python3 -m unittest discover -s tests"
+    "test": "python3 -m unittest discover -s tests && node --test tests/gallery.cjs"
   },
   "dependencies": {
     "three": "0.187.0"

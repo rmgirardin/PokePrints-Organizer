@@ -1,11 +1,13 @@
 import hashlib
 import json
+import re
 import shutil
 import sqlite3
 import sys
 import tempfile
 import unittest
 from contextlib import closing
+from html import unescape
 from pathlib import Path
 
 from library import HERE, refresh_metadata, scan
@@ -36,8 +38,11 @@ class SnapshotTest(unittest.TestCase):
         snapshot = export_gallery(self.home)
         site = snapshot / "public/tools/pokeprints"
         detail = (site / "projects" / project_id / "index.html").read_text()
+        for html in (detail, (site / "index.html").read_text()):
+            self.assertIn('src="/tools/pokeprints/switch.js"', html)
+        self.assertIn("connect-src http://127.0.0.1:8765/api/gallery-ready;", (snapshot / "public/_headers").read_text())
         self.assertIn("Egg &amp; stand", detail)
-        self.assertIn(f"http://127.0.0.1:8765/projects/{project_id}", detail)
+        self.assertIn(f"http://127.0.0.1:8765/projects/{project_id}#parts", detail)
         self.assertIn("Parts/01 - Egg.stl", detail)
         self.assertLess(
             detail.index("Photos/Separate parts.jpg"), detail.index("Photos/Cover.jpg")
@@ -46,7 +51,7 @@ class SnapshotTest(unittest.TestCase):
         files = [p for p in site.rglob("*") if p.is_file()]
         self.assertEqual(
             sorted(p.suffix for p in files),
-            [".css", ".html", ".html", ".jpg", ".jpg", ".js"],
+            [".css", ".html", ".html", ".jpg", ".jpg", ".js", ".js"],
         )
         local_hashes = {f["asset"] for f in json.loads(raw_files)}
         self.assertFalse(
@@ -75,6 +80,36 @@ class SnapshotTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "could not be decoded"):
             export_gallery(self.home)
         self.assertEqual(set(first.parent.iterdir()), {first, second, third})
+
+    def test_species_picker_groups_each_project_using_its_saved_labels(self):
+        month = self.source / "January 2026"
+        (month / "Togepi Egg Display/pokeprints.json").write_text(
+            json.dumps({"pokemon": ["Togepi", "NidoranF", "Nidoran♀", "Egg & stand"]})
+        )
+        (month / "Unknown").mkdir()
+        (month / "Unknown/pokeprints.json").write_text('{"pokemon":[]}')
+        scan(self.home, self.source, "monthly")
+        self.source.rename(self.root / "Offline")
+
+        site = export_gallery(self.home) / "public/tools/pokeprints"
+        page = (site / "index.html").read_text()
+        options = re.findall(r'<option value="([^"]*)">([^<]*)</option>', page)
+        self.assertEqual(
+            options,
+            [
+                ("egg stand", "Egg &amp; stand"),
+                ("nidoran f", "Nidoran-F"),
+                ("togepi", "Togepi"),
+                ("", "Unassigned"),
+            ],
+        )
+        aliases = json.loads(unescape(re.search(r'data-aliases="([^"]*)"', page)[1]))
+        self.assertEqual(aliases["nidoranf"], "nidoran f")
+        cards = [
+            json.loads(unescape(value))
+            for value in re.findall(r'data-pokemon="([^"]*)"', page)
+        ]
+        self.assertEqual(cards, [["togepi", "nidoran f", "egg stand"], [""]])
 
     def test_snapshot_uses_file_corrections_and_omits_private_notes(self):
         sidecar = self.source / "January 2026/Togepi Egg Display/pokeprints.json"

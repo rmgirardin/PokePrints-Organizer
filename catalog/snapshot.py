@@ -14,7 +14,7 @@ from contextlib import closing
 from html import escape
 from pathlib import Path
 
-from library import HERE, PHOTO, describe
+from library import HERE, PHOTO, describe, matcher, species_groups, words
 
 MOUNT = "/tools/pokeprints/"
 TEMPLATES = HERE / "gallery"
@@ -25,6 +25,7 @@ def page(title, content):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>{escape(title)} · PokePrints</title>
 <link rel="stylesheet" href="{MOUNT}style.css"><script defer src="{MOUNT}browse.js"></script>
+<script defer src="{MOUNT}switch.js"></script>
 </head><body><header><a class="brand" href="{MOUNT}"><span class="mark" aria-hidden="true"></span>PokePrints</a>
 <span>Photo catalog</span></header><main>{content}</main></body></html>"""
 
@@ -59,7 +60,7 @@ def photo_tag(key, description, lazy=True):
     return f'<img src="{MOUNT}photos/{key}.jpg" alt="{escape(description)}"{loading}>'
 
 
-def render_project(data, photos):
+def render_project(data, photos, groups):
     project_id = str(uuid.UUID(data["id"]))
     title = escape(data["title"])
     tags = escape(" · ".join(data["tags"]))
@@ -77,7 +78,8 @@ def render_project(data, photos):
         if photo_list
         else '<span class="empty-cover">No cover photo</span>'
     )
-    card = f'<a class="card" href="{url}">{cover}<div class="card-body"><strong>{title}</strong><p class="meta">{meta}</p></div></a>'
+    group_keys = escape(json.dumps(list(groups)))
+    card = f'<a class="card" data-pokemon="{group_keys}" href="{url}">{cover}<div class="card-body"><strong>{title}</strong><p class="meta">{meta}</p></div></a>'
     figures = []
     for index, f in enumerate(photo_list):
         image = photo_tag(photos[f["asset"]], f["path"], lazy=index > 0)
@@ -93,7 +95,7 @@ def render_project(data, photos):
     )
     body = f"""<a class="back" href="{MOUNT}">← Print library</a><h1>{title}</h1>
 <p class="meta">{meta}</p><p class="meta" id="handoff" hidden><a target="_blank" rel="noopener noreferrer"
-href="http://127.0.0.1:8765/projects/{project_id}">Open on this Mac</a> · Requires the local catalog to be running.</p>
+href="http://127.0.0.1:8765/projects/{project_id}#parts">Open on this Mac</a> · Requires the local catalog to be running.</p>
 {"".join(figures) or "<p>No cached photos.</p>"}
 <details><summary>Files ({len(files)})</summary><ul>{inventory}</ul></details>"""
     return card, page(data["title"], body)
@@ -122,7 +124,7 @@ def export_gallery(home, previous=None):
                 describe(row, True)
                 for row in db.execute("SELECT * FROM projects WHERE missing=0")
             ]
-        cards, images = [], {}
+        cards, images, groups = [], {}, {}
         for project in sorted(projects, key=lambda p: (p["title"].casefold(), p["id"])):
             for f in project["files"]:
                 key = f["asset"]
@@ -130,7 +132,9 @@ def export_gallery(home, previous=None):
                     if not re.fullmatch("[0-9a-f]{64}", key):
                         raise ValueError("Invalid cached photo reference.")
                     images[key] = export_photo(home / "assets" / key, photos)
-            card, detail = render_project(project, images)
+            labels = species_groups(project["tags"])
+            groups.update(labels)
+            card, detail = render_project(project, images, labels)
             cards.append(card)
             directory = site / "projects" / str(uuid.UUID(project["id"]))
             directory.mkdir(parents=True)
@@ -151,7 +155,21 @@ def export_gallery(home, previous=None):
                     if hashlib.sha256(file.read_bytes()).hexdigest() != key:
                         raise ValueError("Previous snapshot photo is incomplete.")
         date = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
-        body = f"""<div class="heading"><h1>Print library</h1><input id="search" type="search"
+        aliases = {
+            alias: key
+            for alias, label in matcher()[1].items()
+            if (key := words(label)) in groups and alias != key
+        }
+        sorted_groups = sorted(
+            groups.items(), key=lambda item: (not item[0], item[1].casefold())
+        )
+        options = "".join(
+            f'<option value="{escape(key)}">{escape(label)}</option>'
+            for key, label in sorted_groups
+        )
+        body = f"""<div class="heading"><h1>Print library</h1>
+<select id="pokemon" data-aliases="{escape(json.dumps(aliases))}" aria-label="Filter by Pokémon"><option>All Pokémon</option>{options}</select>
+<input id="search" type="search"
 aria-label="Search projects or Pokémon" placeholder="Search projects or Pokémon"></div>
 <p class="meta">Snapshot · {date}</p><div class="cards">{"".join(cards)}</div>
 <p id="no-matches" hidden>No matching projects.</p>"""
@@ -164,6 +182,7 @@ aria-label="Search projects or Pokémon" placeholder="Search projects or Pokémo
                 "\nfigure{margin:1.5rem 0}figure img{display:block;max-width:100%;max-height:75vh;object-fit:contain}ul{padding-left:0}details{margin-top:1.5rem}\n"
             )
         shutil.copyfile(TEMPLATES / "browse.js", site / "browse.js")
+        shutil.copyfile(TEMPLATES / "switch.js", site / "switch.js")
         shutil.copyfile(TEMPLATES / "_headers", stage / "public/_headers")
         shutil.copyfile(TEMPLATES / "wrangler.jsonc", stage / "wrangler.jsonc")
         stage.rename(snapshot)

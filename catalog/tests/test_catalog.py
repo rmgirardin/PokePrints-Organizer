@@ -65,6 +65,82 @@ class CatalogTest(unittest.TestCase):
                         {"application": "PokePrints", "personal": personal},
                     )
 
+    def test_nas_availability_follows_the_scanned_volume_and_project(self):
+        self.scan()
+        project_id = self.rows()[0]["id"]
+        other = self.base / "internal"
+        shutil.copytree(SAMPLE, other)
+        library.scan(self.home, other, "monthly")
+        with patch.object(app, "NAS_VOLUME", self.source), closing(library.connect(self.home)) as db:
+            self.assertTrue(app.nas_available(db))
+            self.assertTrue(app.nas_available(db, project_id))
+            other_id = db.execute("SELECT id FROM projects WHERE root=?", (str(other),)).fetchone()[0]
+            self.assertFalse(app.nas_available(db, other_id))
+            self.assertFalse(app.nas_available(db, "unknown"))
+            db.execute("UPDATE projects SET missing=1 WHERE id=?", (project_id,))
+            self.assertFalse(app.nas_available(db, project_id))
+            db.execute("UPDATE projects SET missing=0 WHERE id=?", (project_id,))
+            self.source.rename(self.base / "unmounted")
+            self.source.mkdir()
+            self.assertFalse(app.nas_available(db))
+            self.assertFalse(app.nas_available(db, project_id))
+            self.source.rmdir()
+            (self.base / "unmounted").rename(self.source)
+            self.assertTrue(app.nas_available(db, project_id))
+
+    def test_gallery_can_read_only_readiness_from_the_personal_catalog(self):
+        self.scan()
+        with (
+            patch.object(app, "NAS_VOLUME", self.source),
+            self.serve() as port,
+            closing(HTTPConnection("127.0.0.1", port)) as client,
+        ):
+            def get(path, origin=app.GALLERY_ORIGIN):
+                client.request("GET", path, headers={"Origin": origin})
+                response = client.getresponse()
+                return response.status, response.getheader("Access-Control-Allow-Origin"), json.load(response)
+
+            route = "/api/gallery-ready"
+            self.assertEqual(get(route), (200, app.GALLERY_ORIGIN, {"ready": False}))
+            with patch.object(app, "DEFAULT_HOME", self.home):
+                self.assertEqual(get(route), (200, app.GALLERY_ORIGIN, {"ready": True}))
+                self.assertEqual(get(route + "?project=" + self.rows()[0]["id"])[2], {"ready": True})
+                self.assertEqual(get(route + "?project=unknown")[2], {"ready": False})
+                self.assertEqual(get(route, "https://elsewhere.invalid")[:2], (403, None))
+                self.assertEqual(get(route, "")[:2], (403, None))
+                self.assertIsNone(get("/api/browse")[1])
+
+    def test_stalled_nas_probe_does_not_block_another_request(self):
+        self.scan()
+        started, release = threading.Event(), threading.Event()
+
+        def slow_source(source):
+            started.set()
+            return release.wait(3)
+
+        def get(port):
+            with closing(HTTPConnection("127.0.0.1", port, timeout=3)) as client:
+                client.request("GET", "/api/gallery-ready")
+                response = client.getresponse()
+                return response.status, json.load(response)
+
+        with (
+            self.serve() as port,
+            patch.object(app, "DEFAULT_HOME", self.home),
+            patch.object(app, "NAS_VOLUME", self.source),
+            patch.object(app, "online", side_effect=slow_source) as probe,
+            ThreadPoolExecutor(1) as pool,
+        ):
+            first = pool.submit(get, port)
+            try:
+                self.assertTrue(started.wait(2))
+                self.assertEqual(get(port)[0], 503)
+                self.assertEqual(probe.call_count, 1)
+            finally:
+                release.set()
+            self.assertEqual(first.result(), (200, {"ready": True}))
+            self.assertEqual(get(port), (200, {"ready": True}))
+
     def test_interrupted_transfer_ends_without_appending_an_error(self):
         def fail_after_prefix(source, destination):
             destination.write(b"partial")
