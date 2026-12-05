@@ -18,7 +18,11 @@ npm ci
 /usr/bin/python3 mac/build.py "$HOME/Applications/PokePrints.app"
 ```
 
-The app includes the catalog code, Pokémon data and 3D viewer. Its data lives separately in `~/Library/Application Support/PokePrints/`. For an upgrade, build to a new location, stop the existing personal server, then replace the previous app in Finder.
+The app includes the catalog code, Pokémon data and 3D viewer. Its data lives separately in `~/Library/Application Support/PokePrints/`. For an upgrade, build to a new location, stop the installed server with the command below, then replace the previous app in Finder and reopen it. This command is for the app installed in your home Applications folder.
+
+```bash
+/usr/bin/pkill -f "$HOME/Applications/PokePrints[.]app/Contents/Resources/catalog/app[.]py serve$"
+```
 
 From the repository root, use Python 3.9 or later and npm to start the two-part Togepi sample:
 
@@ -30,7 +34,7 @@ npm start
 
 Open [PokePrints on this Mac](http://127.0.0.1:8765/), select **Togepi**, then **Togepi Egg Display**, and choose **Parts**. Drag to rotate, Shift-drag to pan, scroll or pinch to zoom, or focus the viewer and use the arrow and plus/minus keys. The sample contains two synthetic STL solids and two renders of those models. npm downloads the viewer once. Subsequent launches work offline.
 
-The home page groups projects by Pokémon. A project with several species appears under each one. Projects without a species are under **Unassigned**. Browsing uses the Mac’s saved inventory and a bundled [Pokémon Showdown sprite sheet](https://play.pokemonshowdown.com/sprites/pokemonicons-sheet.png). Opening a species loads project thumbnails. Opening **Parts** shows the component list. STL previews load from the Mac cache. For a part larger than 25 MiB, choose **Load preview** or select the file to inspect it. Scanning, **Show in Finder**, and **Open file** access the original source.
+The home page groups projects by Pokémon. A project with several species appears under each one. Projects without a species are under **Unassigned**. Browsing uses the Mac’s saved inventory and a bundled [Pokémon Showdown sprite sheet](https://play.pokemonshowdown.com/sprites/pokemonicons-sheet.png). Opening a species loads project thumbnails and shows how many STL files each project contains. The automatic cover favors a named cover, then a color render. Opening **Parts** shows the component list. STL previews load from the Mac cache. For a part larger than 25 MiB, choose **Load preview** or select the file to inspect it. Scanning, **Show in Finder**, and **Open file** access the original source.
 
 The main collection is `/Volumes/PhotoVault/MyPokePrints` on pi-NAS. Each month contains project folders. From `catalog/`, scan it when the share is mounted, then open the local catalog:
 
@@ -45,13 +49,37 @@ The sample uses its own local catalog in `~/Library/Application Support/PokePrin
 
 Catalog data lives in `~/Library/Application Support/PokePrints/`. Use `python3 app.py serve` to reopen it without rescanning. For a separate catalog, put `--data-dir "/path/to/local/catalog"` before the command on every run. Press Control-C in the server terminal to stop it. Run `npm test` for the scanner regression checks.
 
-If a drive remounts at a different path, use its original mount path to keep existing project links. If metadata reload reports a changed project after an SMB remount, run a normal scan. It can reconnect the existing ID when the directory birth time, file paths, sizes, timestamps, cached content hashes and inode changes agree for the previously recorded files, including at least one cached content hash. Extra files can be added between scans. An ambiguous match gets a separate entry and the prior ID retains its corrections. Cache size follows the full-size photos and STLs you scan.
+If a drive remounts at a different path, use its original mount path to keep existing project links. If metadata reload reports a changed project after an SMB remount, run a normal scan. This requires the source root to retain its identity. If the root changes, the catalog preserves the earlier inventory and refuses the scan. With the same source root, it can reconnect the existing ID when the directory birth time, file paths, sizes, timestamps, cached content hashes and inode changes agree for the previously recorded files, including at least one cached content hash. Extra files can be added between scans. An ambiguous match gets a separate entry and the prior ID retains its corrections. Cache size follows the full-size photos and STLs you scan.
 
-The local catalog supports STL inspection. Other formats such as 3MF appear in the inventory.
+The local catalog supports STL inspection. Other formats appear in the inventory. **Open file** sends CHITUBOX and Lychee project files to their associated Mac app.
 
-### Restore a Mac catalog backup
+### Back up and restore the Mac catalog
 
 The release backup is in `~/Library/Application Support/PokePrints Backups/`, with a dated folder for each snapshot. A snapshot contains a consistent SQLite database and the cached files under `assets/`. Keep these together to restore project links, Mac-only corrections, photos and model previews. On the same APFS volume the snapshots can share disk blocks. A copy on another disk also protects against loss of the Mac’s storage.
+
+After scans or edits you want to keep, run this in Terminal. It waits for any scan to finish and keeps the inventory and assets together while the catalog stays open. Only completed backups appear as dated folders. Copy the completed folder to a separate disk for recovery if the Mac fails.
+
+```bash
+(
+  set -e
+  data="$HOME/Library/Application Support/PokePrints"
+  backups="$HOME/Library/Application Support/PokePrints Backups"
+  mkdir -p "$backups"
+  stage=$(mktemp -d "$backups/.partial-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+  cd "$stage"
+  /usr/bin/lockf -k "$data/scan.lock" /bin/sh -ec '
+    test -s "$1/catalog.sqlite3" || { echo "Catalog database missing" >&2; exit 1; }
+    /usr/bin/sqlite3 -cmd ".timeout 30000" "$1/catalog.sqlite3" ".backup catalog.sqlite3"
+    /bin/cp -cR "$1/assets" assets
+  ' backup "$data"
+  final="$backups/${stage##*/.partial-}"
+  cd "$backups"
+  mv "$stage" "$final"
+  echo "$final"
+)
+```
+
+If a backup fails, fix the reported error and run it again. Once the retry finishes, you can remove the failed attempt’s hidden `.partial-*` folder from PokePrints Backups.
 
 To test a dated snapshot in a fresh directory on the same APFS volume, set `snapshot` to its path and run:
 
@@ -81,7 +109,7 @@ Use the actual project-relative filename for the cover. Each field is optional. 
 
 After saving the file, open **Edit project → Reload metadata file**. The index and project use the refreshed corrections, including when PhotoVault is later disconnected. Editable fields in the browser continue to save on the Mac. Fields set in the JSON file are edited there.
 
-From `catalog/`, run `python3 app.py metadata "/Volumes/PhotoVault/MyPokePrints" --init` to create missing files for previously scanned projects. It includes existing manual corrections and preserves existing files. If a write fails partway through, rerun the command after fixing the problem. Completed templates keep their corrections. For an older catalog that has never recorded project folder identities, run a normal scan once before initialization. Omit `--init` to import edits across the collection without scanning models or photos. Ordinary scans also read the files. Invalid metadata reports the offending path and keeps the last successful inventory.
+From `catalog/`, run `python3 app.py metadata "/Volumes/PhotoVault/MyPokePrints" --init` to create missing files for previously scanned projects. It includes existing manual corrections and preserves existing files. If a write fails partway through, rerun the command after fixing the problem. Completed templates keep their corrections. On shares that lack exclusive rename, an interrupted write can leave an incomplete new sidecar. In the affected project, press Command-Shift-Period in Finder to see the complete hidden `.pokeprints-*.tmp` draft. Compare it with `pokeprints.json`, repair the JSON, and reload. After checking the correction in the catalog, you can remove that recovery draft. For an older catalog that has never recorded project folder identities, run a normal scan once before initialization. Omit `--init` to import edits across the collection without scanning models or photos. Ordinary scans also read the files. Invalid metadata reports the offending path and keeps the last successful inventory.
 
 ## Photo gallery snapshot
 

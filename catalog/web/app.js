@@ -89,6 +89,7 @@ function projectCard(p, query) {
       [
         p.folder,
         countLabel(p.fileCount, "file"),
+        countLabel(p.stlCount, "STL file"),
         p.missing ? "Missing from last scan" : "",
       ]
         .filter(Boolean)
@@ -261,11 +262,7 @@ function fileActions(f) {
     ["open", "Open file"],
     ["reveal", "Show in Finder"],
   ]) {
-    if (
-      action === "open" &&
-      !/\.(stl|3mf|obj|pdf|step|stp|jpe?g|png|gif|webp|avif)$/i.test(f.path)
-    )
-      continue;
+    if (action === "open" && !f.canOpen) continue;
     const b = node("button", title);
     b.disabled = project.missing;
     b.onclick = async () => {

@@ -1,6 +1,7 @@
 """Editable project metadata, separate from model and photo files."""
 
 import ctypes
+import errno
 import json
 import os
 import stat
@@ -83,7 +84,7 @@ def metadata_template(row):
 
 
 def initialize_metadata(directory_fd, template):
-    """Publish a complete template without replacing an existing sidecar."""
+    """Create a portable template without replacing an existing sidecar."""
     try:
         os.stat(FILENAME, dir_fd=directory_fd, follow_symlinks=False)
         return False
@@ -94,26 +95,49 @@ def initialize_metadata(directory_fd, template):
         raise ValueError("Existing corrections exceed the 64 KiB metadata limit.")
     name = ".pokeprints-" + uuid.uuid4().hex + ".tmp"
     fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666, dir_fd=directory_fd)
+    keep_draft = False
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
         if sys.platform == "darwin":
-            # RENAME_EXCL also works on Mac shares that lack hard links.
             rename = ctypes.CDLL(None, use_errno=True).renameatx_np
             if rename(
                 directory_fd, os.fsencode(name), directory_fd, os.fsencode(FILENAME), 4
             ):
                 error = ctypes.get_errno()
-                raise OSError(error, os.strerror(error), FILENAME)
+                if error != errno.ENOTSUP:
+                    raise OSError(error, os.strerror(error), FILENAME)
+                # Some SMB shares support exclusive creation only. Keep the
+                # complete draft if the new file cannot be written and synced.
+                target = os.open(
+                    FILENAME,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                    0o666,
+                    dir_fd=directory_fd,
+                )
+                keep_draft = True
+                try:
+                    with os.fdopen(target, "wb", buffering=0) as stream:
+                        if stream.write(content) != len(content):
+                            raise OSError(errno.EIO, "Incomplete metadata write")
+                        os.fsync(stream.fileno())
+                except OSError as exc:
+                    raise OSError(
+                        exc.errno or errno.EIO,
+                        f"Check {FILENAME} against the complete draft {name}: {exc.strerror or str(exc)}",
+                    ) from exc
+                keep_draft = False
         else:
             os.link(name, FILENAME, src_dir_fd=directory_fd, dst_dir_fd=directory_fd)
         return True
     except FileExistsError:
         return False
     finally:
-        try:
-            os.unlink(name, dir_fd=directory_fd)
-        except FileNotFoundError:
-            pass
+        if not keep_draft:
+            try:
+                os.unlink(name, dir_fd=directory_fd)
+            except OSError:
+                # Cleanup can fail when the share drops. Preserve the publication result.
+                pass

@@ -28,7 +28,8 @@ PHOTO = {
     ".gif": "image/gif",
     ".avif": "image/avif",
 }
-MODELS = {".stl", ".3mf", ".obj", ".chitubox"}
+MODELS = {".stl", ".3mf", ".obj", ".chitubox", ".lys"}
+OPENABLE = PHOTO.keys() | MODELS | {".pdf", ".step", ".stp"}
 MULTI = (
     "mr mime|mr rime|mime jr|type null|tapu koko|tapu lele|tapu bulu|tapu fini|"
     "great tusk|scream tail|brute bonnet|flutter mane|slither wing|sandy shocks|"
@@ -520,7 +521,7 @@ def initialize_project(db, directory, fd, project_id):
         )
     try:
         return int(initialize_metadata(fd, template))
-    except (OSError, ValueError):
+    except (OSError, ValueError) as exc:
         try:
             os.stat(FILENAME, dir_fd=fd, follow_symlinks=False)
         except FileNotFoundError:
@@ -529,6 +530,15 @@ def initialize_project(db, directory, fd, project_id):
                     "UPDATE projects SET metadata=? WHERE id=?",
                     (row["metadata"], project_id),
                 )
+        except OSError:
+            # Keep the reservation until the share can confirm the file is absent.
+            pass
+        if isinstance(exc, OSError):
+            raise OSError(
+                exc.errno or errno.EIO,
+                exc.strerror or str(exc),
+                str(directory / FILENAME),
+            ) from exc
         raise
 
 
@@ -620,13 +630,16 @@ def describe(row, detail=False):
     photos = [f for f in files if (f["mime"] or "").startswith("image/") and f["asset"]]
     cover = next((f for f in photos if f["path"] == chosen_cover), None)
     if not cover and photos:
-        cover = min(
-            photos,
-            key=lambda f: (
-                "cover" not in words(Path(f["path"]).stem).split(),
-                f["path"],
-            ),
-        )
+
+        def cover_rank(photo):
+            tokens = set(words(Path(photo["path"]).stem).split())
+            return (
+                "cover" not in tokens,
+                not tokens.intersection({"color", "col"}),
+                photo["path"],
+            )
+
+        cover = min(photos, key=cover_rank)
     data = {
         "id": row["id"],
         "title": title,
@@ -635,12 +648,19 @@ def describe(row, detail=False):
         "folder": row["folder"],
         "missing": bool(row["missing"]),
         "fileCount": len(files),
+        "stlCount": sum(f["mime"] == "model/stl" for f in files),
         "cover": cover["asset"] if cover else None,
         "coverExt": Path(cover["path"]).suffix.lower()[1:] if cover else None,
     }
     if detail:
         data.update(
-            files=[{k: v for k, v in f.items() if k != "signature"} for f in files],
+            files=[
+                dict(
+                    {k: v for k, v in f.items() if k != "signature"},
+                    canOpen=Path(f["path"]).suffix.lower() in OPENABLE,
+                )
+                for f in files
+            ],
             coverPath=cover["path"] if cover else "",
             chosenCover=chosen_cover,
             metadataFields=list(metadata),

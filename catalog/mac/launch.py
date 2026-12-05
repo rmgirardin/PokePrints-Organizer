@@ -1,6 +1,7 @@
 """Open the installed personal catalog in the default Mac browser."""
 
 import json
+import socket
 import subprocess
 import sys
 import time
@@ -22,7 +23,7 @@ def running():
             return True
     except ConnectionRefusedError:
         return False
-    except (HTTPException, ValueError, TimeoutError):
+    except (HTTPException, ValueError, TimeoutError, socket.timeout):  # noqa: UP041 - distinct on Mac Python 3.9
         pass
     finally:
         client.close()

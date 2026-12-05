@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from library import (
     HERE,
+    OPENABLE,
     PHOTO,
     MetadataSourceUnavailable,
     connect,
@@ -391,14 +392,7 @@ class Handler(BaseHTTPRequestHandler):
             args = ["/usr/bin/open"]
             if match[2] == "reveal":
                 args.append("-R")
-            elif original.suffix.lower() not in set(PHOTO) | {
-                ".stl",
-                ".3mf",
-                ".obj",
-                ".pdf",
-                ".step",
-                ".stp",
-            }:
+            elif original.suffix.lower() not in OPENABLE:
                 raise ValueError("Use Show in Finder for this file type.")
             subprocess.run([*args, str(original)], check=True, timeout=10)
             return self.respond(200, {"ok": True})

@@ -369,6 +369,131 @@ class CatalogTest(unittest.TestCase):
             (reverted["title"], reverted["tags"]), ("Earlier correction", [])
         )
 
+    @unittest.skipUnless(sys.platform == "darwin", "macOS volume capability")
+    def test_share_without_exclusive_rename_preserves_sidecars_and_recovery_draft(self):
+        import os
+
+        import metadata
+
+        directory = self.base / "smb"
+        directory.mkdir()
+        sidecar = directory / metadata.FILENAME
+        template = {"title": "My edit"}
+        with (
+            patch("metadata.ctypes.CDLL") as libc,
+            patch("metadata.ctypes.get_errno", return_value=errno.ENOTSUP),
+        ):
+            rename = libc.return_value.renameatx_np
+            rename.return_value = -1
+            fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+            self.addCleanup(os.close, fd)
+            self.assertTrue(metadata.initialize_metadata(fd, template))
+            self.assertEqual(json.loads(sidecar.read_text()), template)
+            self.assertEqual(list(directory.glob("*.tmp")), [])
+            sidecar.unlink()
+
+            def competing_writer(*_):
+                sidecar.write_text('{"notes":"Hand edit"}')
+                return -1
+
+            rename.side_effect = competing_writer
+            self.assertFalse(metadata.initialize_metadata(fd, template))
+            self.assertEqual(sidecar.read_text(), '{"notes":"Hand edit"}')
+            sidecar.unlink()
+            rename.side_effect = None
+            with (
+                patch(
+                    "metadata.os.fsync",
+                    side_effect=[None, OSError(errno.EIO, "share disconnected")],
+                ),
+                self.assertRaisesRegex(OSError, "complete draft"),
+            ):
+                metadata.initialize_metadata(fd, template)
+            (draft,) = directory.glob(".pokeprints-*.tmp")
+            self.assertEqual(json.loads(draft.read_text()), template)
+
+    def test_disconnect_preserves_metadata_recovery_message_and_reservation(self):
+        import os
+
+        self.scan()
+        (row,) = self.rows()
+        directory = self.source / row["folder"]
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+        self.addCleanup(os.close, fd)
+        with closing(library.connect(self.home)) as db:
+            db.execute("UPDATE projects SET title='Saved'")
+            db.commit()
+            with (
+                patch.object(
+                    library,
+                    "initialize_metadata",
+                    side_effect=OSError(
+                        errno.ENOSPC, "Check the complete draft .pokeprints-test.tmp"
+                    ),
+                ),
+                patch(
+                    "library.os.stat", side_effect=OSError(errno.EIO, "Disconnected")
+                ),
+                self.assertRaises(OSError) as error,
+            ):
+                library.initialize_project(db, directory, fd, row["id"])
+            self.assertEqual(error.exception.errno, errno.ENOSPC)
+            self.assertEqual(str(error.exception).count("[Errno "), 1)
+            self.assertEqual(
+                error.exception.filename, str(directory / "pokeprints.json")
+            )
+            self.assertIn(".pokeprints-test.tmp", str(error.exception))
+            self.assertEqual(
+                json.loads(db.execute("SELECT metadata FROM projects").fetchone()[0]),
+                {"title": "Saved"},
+            )
+
+    def test_slicer_original_actions_and_project_card_summary(self):
+        project = self.source / "January 2026/Togepi Egg Display"
+        for name in ("Supported.CHITUBOX", "Scene.LYS", "Unrelated.command"):
+            (project / name).write_bytes(b"test")
+        photos = project / "Photos"
+        (photos / "Cover.jpg").rename(photos / "clay.jpg")
+        (photos / "Separate parts.jpg").rename(photos / "color 1.jpg")
+        self.scan()
+        (row,) = self.rows()
+        detail = library.describe(row, True)
+        self.assertEqual(detail["stlCount"], 2)
+        self.assertEqual(detail["coverPath"], "Photos/color 1.jpg")
+        allowed = {f["path"] for f in detail["files"] if f["canOpen"]}
+        self.assertTrue({"Supported.CHITUBOX", "Scene.LYS"} <= allowed)
+        self.assertNotIn("Unrelated.command", allowed)
+        with (
+            self.serve() as port,
+            closing(HTTPConnection("127.0.0.1", port)) as client,
+            patch("app.sys.platform", "darwin"),
+            patch("app.subprocess.run") as opener,
+        ):
+            for name, expected in (
+                ("Supported.CHITUBOX", 200),
+                ("Scene.LYS", 200),
+                ("Unrelated.command", 400),
+            ):
+                client.request(
+                    "POST",
+                    "/api/projects/" + row["id"] + "/open",
+                    json.dumps({"path": name}),
+                    {
+                        "Origin": f"http://127.0.0.1:{port}",
+                        "Content-Type": "application/json",
+                    },
+                )
+                response = client.getresponse()
+                self.assertEqual(response.status, expected)
+                response.read()
+            self.assertEqual(
+                [call.args[0] for call in opener.call_args_list],
+                [
+                    ["/usr/bin/open", str(project / name)]
+                    for name in ("Supported.CHITUBOX", "Scene.LYS")
+                ],
+            )
+
     def test_interrupted_metadata_init_can_be_retried(self):
         self.scan()
         directory = self.source / self.rows()[0]["folder"]
