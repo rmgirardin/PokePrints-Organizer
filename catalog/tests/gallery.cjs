@@ -42,6 +42,15 @@ test("entry checks the project, return checks the volume", async () => {
   assert.deepEqual(mac.visited, []);
 });
 
+test("collection members retain their stable key in both directions", async () => {
+  const entry = tab(gallery + "projects/" + id + "/egg/", () => true);
+  const exit = tab(project + "&member=egg", () => false);
+  await settle();
+  assert.equal(entry.probes[0].searchParams.get("member"), "egg");
+  assert.deepEqual(entry.visited, [project + "&member=egg#parts"]);
+  assert.deepEqual(exit.visited, [gallery + "#project=" + id + "/egg"]);
+});
+
 test("a transient failure or open editor keeps the tab local", async () => {
   let up = false;
   const mac = tab(project, () => {

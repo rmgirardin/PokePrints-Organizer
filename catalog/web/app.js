@@ -75,6 +75,7 @@ function projectCard(p, query) {
   const card = node("a", undefined, "card");
   const url = new URL("/projects/" + p.id, location.origin);
   url.search = browseUrl(group, query).search;
+  if (p.member) url.searchParams.set("member", p.member);
   card.href = url;
   if (p.cover) {
     const img = node("img");
@@ -88,7 +89,7 @@ function projectCard(p, query) {
     node(
       "p",
       [
-        p.folder,
+        p.collection || p.folder,
         countLabel(p.fileCount, "file"),
         countLabel(p.stlCount, "STL file"),
         p.missing ? "Missing from last scan" : "",
@@ -169,33 +170,72 @@ async function library() {
 function photos() {
   const wrap = $("photos");
   wrap.replaceChildren();
-  const images = project.files.filter(
+  const images = project.files.concat(project.sharedPhotos).filter(
     (f) => f.mime?.startsWith("image/") && f.asset,
   );
   if (!images.length) return wrap.append(node("p", "No cached photos."));
   const large = node("img", undefined, "hero-photo"),
     caption = node("p", undefined, "meta");
+  const filters = node("div", undefined, "thumbs");
+  filters.setAttribute("aria-label", "Photo categories");
   const thumbs = node("div", undefined, "thumbs");
+  const category = (f) => project.photos?.[f.path]?.category || "Other";
+  const categorized = Object.keys(project.photos || {}).length > 0;
   function select(f) {
     large.src = asset(f);
     large.alt = project.title + " — " + f.path;
-    caption.textContent = f.path + (f.stale ? " · Last saved preview" : "");
+    caption.textContent = [project.member && project.sharedPaths.includes(f.path) ? "Collection photo" : "", f.path, ...(project.photos?.[f.path]?.pokemon || []),
+      f.stale ? "Last saved preview" : ""].filter(Boolean).join(" · ");
     for (const b of thumbs.children)
       b.setAttribute("aria-pressed", String(b.dataset.path === f.path));
   }
-  for (const f of images.length > 1 ? images : []) {
-    const b = node("button"),
-      img = node("img");
-    thumbnail(img, f);
-    img.alt = f.path;
-    b.dataset.path = f.path;
-    b.onclick = () => select(f);
-    b.append(img);
-    thumbs.append(b);
+  const species = node("select");
+  const pictured = (f) => project.photos?.[f.path]?.pokemon || [];
+  const matching = () => images.filter((f) => !species.value || pictured(f).includes(species.value));
+  function showCategory(first) {
+    const list = matching().filter((f) => category(f) === category(first));
+    thumbs.replaceChildren();
+    for (const f of list.length > 1 ? list : []) {
+      const b = node("button"), img = node("img");
+      thumbnail(img, f);
+      img.alt = f.path;
+      b.dataset.path = f.path;
+      b.onclick = () => select(f);
+      b.append(img);
+      thumbs.append(b);
+    }
+    for (const b of filters.children)
+      b.setAttribute("aria-pressed", String(b.dataset.category === category(first)));
+    select(first);
   }
-  select(images.find((f) => f.path === project.coverPath) || images[0]);
-  wrap.append(large, caption);
-  if (images.length > 1) wrap.append(thumbs);
+  function refreshAlbum() {
+    const available = matching();
+    filters.replaceChildren();
+    if (categorized) {
+      for (const name of ["Full renders", "Clay", "Other"]) {
+        const list = available.filter((f) => category(f) === name);
+        if (!list.length) continue;
+        const b = node("button", name + " (" + list.length + ")");
+        b.dataset.category = name;
+        b.onclick = () => showCategory(list[0]);
+        filters.append(b);
+      }
+    }
+    const first = available.find((f) => f.path === project.coverPath) ||
+      available.find((f) => category(f) === "Full renders") || available[0];
+    showCategory(first);
+  }
+  const names = [...new Set(images.flatMap(pictured))].sort();
+  if (names.length > 1 && names.some((name) => images.some((f) => !pictured(f).includes(name)))) {
+    const label = node("label", "Pokémon in photo");
+    species.append(new Option("All Pokémon", ""), ...names.map((n) => new Option(n, n)));
+    species.onchange = refreshAlbum;
+    label.append(species);
+    wrap.append(label);
+  }
+  if (categorized) wrap.append(filters);
+  wrap.append(large, caption, thumbs);
+  refreshAlbum();
 }
 function disposePart() {
   loadNumber++;
@@ -281,12 +321,19 @@ function fileActions(f) {
 function showFiles() {
   const el = $("files");
   el.replaceChildren();
-  const dirs = new Map([["", el]]);
+  const shared = new Set(project.member ? [] : project.sharedPaths);
+  const sharedFiles = node("details", undefined, "folder");
+  if (shared.size) {
+    sharedFiles.open = true;
+    sharedFiles.append(node("summary", "Shared collection files (" + shared.size + ")"));
+    el.append(sharedFiles);
+  }
+  const dirs = new Map();
   for (const f of project.files) {
     const hierarchy = f.path.split("/"),
       name = hierarchy.pop();
-    let key = "",
-      parent = el;
+    let key = shared.has(f.path) ? "shared" : "project",
+      parent = shared.has(f.path) ? sharedFiles : el;
     for (const sub of hierarchy) {
       key += "/" + sub;
       if (!dirs.has(key)) {
@@ -345,7 +392,9 @@ function tab(name) {
   }
 }
 async function detail(id) {
-  const refreshed = await request(endpoint(id) + "?cached=1");
+  const member = params.get("member");
+  const refreshed = await request(endpoint(id) + "?cached=1" +
+    (member ? "&member=" + encodeURIComponent(member) : ""));
   const previousPart = project?.id === id ? $("part").value : "";
   project = refreshed;
   $("project-back").href = browseUrl(group, params.get("q"));
@@ -354,10 +403,12 @@ async function detail(id) {
   $("title").textContent = project.title;
   const stls = project.files.filter((f) => f.mime === "model/stl");
   $("project-meta").textContent = [
+    project.collection,
     ...project.tags,
+    ...project.keywords,
     project.fileCount + " files",
     stls.length + " STL files",
-  ].join(" · ");
+  ].filter(Boolean).join(" · ");
   $("location").textContent =
     (project.missing ? "Missing from last scan" : "Cached inventory") +
     " · " +
@@ -372,6 +423,40 @@ async function detail(id) {
   $("project").hidden = false;
   $("files").replaceChildren();
   $("photos").replaceChildren();
+  const related = $("related");
+  related.hidden = !project.members.length;
+  related.replaceChildren();
+  $("edit").hidden = Boolean(member);
+  if (project.members.length) {
+    const urlFor = (key) => {
+      const url = new URL(location.href);
+      url.hash = "";
+      if (key) url.searchParams.set("member", key);
+      else url.searchParams.delete("member");
+      return url;
+    };
+    related.append(node("h2", member ? "Related" : "In this collection"));
+    const list = node("ul");
+    for (const sibling of project.members.filter((m) => m.key !== member)) {
+      const item = node("li"), link = node("a", sibling.title);
+      link.href = urlFor(sibling.key);
+      item.append(link);
+      list.append(item);
+    }
+    related.append(list);
+    if (member) {
+      const link = node("a", "View full collection · " + project.collection);
+      link.href = urlFor(null);
+      related.append(link);
+      if (project.sharedPaths.length) {
+        const files = node("a", "Shared files (" + project.sharedPaths.length + ")");
+        const url = urlFor(null);
+        url.hash = "files";
+        files.href = url;
+        related.append(document.createTextNode(" · "), files);
+      }
+    }
+  }
   const form = $("editor");
   $("project-notes").textContent = project.notes || "";
   $("project-notes").hidden = !project.notes;

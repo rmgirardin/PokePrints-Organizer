@@ -74,6 +74,9 @@ class CatalogTest(unittest.TestCase):
         with patch.object(app, "NAS_VOLUME", self.source), closing(library.connect(self.home)) as db:
             self.assertTrue(app.nas_available(db))
             self.assertTrue(app.nas_available(db, project_id))
+            self.assertFalse(app.nas_available(db, project_id, "egg"))
+            db.execute("UPDATE projects SET metadata=? WHERE id=?", (json.dumps({"members": {"egg": {}}}), project_id))
+            self.assertTrue(app.nas_available(db, project_id, "egg"))
             other_id = db.execute("SELECT id FROM projects WHERE root=?", (str(other),)).fetchone()[0]
             self.assertFalse(app.nas_available(db, other_id))
             self.assertFalse(app.nas_available(db, "unknown"))
@@ -223,6 +226,50 @@ class CatalogTest(unittest.TestCase):
             self.assertEqual([p["title"] for p in selected], ["Togepi Egg Display"])
             self.assertNotIn("files", selected[0])
             self.assertEqual(app.browse(db, "", "")["projects"][0]["title"], "Unknown")
+
+    def test_themed_members_and_photo_categories_survive_an_offline_refresh(self):
+        self.scan()
+        row = self.rows()[0]
+        sidecar = self.source / row["folder"] / "pokeprints.json"
+        full, clay = "Photos/Separate parts.jpg", "Photos/Cover.jpg"
+        model, stand = "Parts/01 - Egg.stl", "Parts/02 - Shell stand.stl"
+        data = {
+            "keywords": ["holiday"],
+            "shared": [full],
+            "photos": {
+                full: {"category": "Full renders", "pokemon": ["Togepi"]},
+                clay: {"category": "Clay", "pokemon": ["Togepi"]},
+            },
+            "members": {
+                "egg": {"title": "Egg", "pokemon": ["Togepi"], "files": [model]},
+                "stand": {
+                    "title": "Stand",
+                    "pokemon": ["Togepi"],
+                    "files": [stand, clay],
+                },
+            },
+        }
+        sidecar.write_text(json.dumps(data))
+        library.refresh_metadata(self.home, self.source)
+        row = self.rows()[0]
+        self.assertEqual(library.describe(row, True)["coverPath"], full)
+        egg = library.describe(row, True, "egg")
+        self.assertEqual([f["path"] for f in egg["files"]], [model])
+        self.assertEqual(egg["coverPath"], full)
+        self.assertEqual(egg["sharedPaths"], [full])
+        self.assertEqual([f["path"] for f in egg["sharedPhotos"]], [full])
+        self.assertEqual(library.describe(row, True, "stand")["coverPath"], full)
+        data["members"]["egg"]["files"] = ["missing.stl"]
+        sidecar.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "missing.stl"):
+            library.refresh_metadata(self.home, self.source)
+        self.source.rename(self.base / "Offline")
+        with closing(library.connect(self.home)) as db:
+            self.assertEqual(app.browse(db, None, "holiday")["groups"][0]["count"], 1)
+            entries = app.browse(db, "togepi", "holiday")["projects"]
+            self.assertEqual(len(entries), 1)
+            self.assertNotIn("member", entries[0])
+            self.assertEqual({p["id"] for p in entries}, {row["id"]})
 
     def test_cached_browse_and_detail_do_not_probe_disconnected_source(self):
         self.scan()
@@ -637,7 +684,7 @@ class CatalogTest(unittest.TestCase):
         (directory / "pokeprints.json").write_text('{"title":"Saved"}')
         library.refresh_metadata(self.home, self.source)
 
-        def move(path, fd):
+        def move(path, fd, files):
             path.rename(self.base / "moved")
             path.mkdir()
 

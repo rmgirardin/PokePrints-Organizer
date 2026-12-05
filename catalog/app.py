@@ -73,29 +73,49 @@ def browse(db, group, query):
     for row in db.execute(
         "SELECT id, folder, title, tags, detected, metadata FROM projects ORDER BY folder"
     ):
-        title, tags, _ = project_labels(row)
-        labels = species_groups(tags)
-        if group is not None and group in labels:
-            group_name = pokedex().get(group, (None, labels[group]))[1]
-        if terms:
-            searchable = words(
-                " ".join([row["folder"], title, *tags, *labels.values()])
-            )
-            if not any(term in searchable for term in terms):
+        title, tags, metadata = project_labels(row)
+        members = metadata.get("members", {})
+        entries = [(k, m["title"], m["pokemon"]) for k, m in members.items()]
+        variant_titles = []
+        if len(tags) == 1 and entries:
+            variant_titles = [entry[1] for entry in entries]
+            entries = []
+        full_row = None
+        for key, entry_title, entry_tags in entries or [(None, title, tags)]:
+            labels = species_groups(entry_tags)
+            if group is not None and group in labels:
+                group_name = pokedex().get(group, (None, labels[group]))[1]
+            if terms:
+                searchable = words(
+                    " ".join(
+                        [
+                            row["folder"],
+                            title,
+                            entry_title,
+                            *entry_tags,
+                            *variant_titles,
+                            *labels.values(),
+                            *metadata.get("keywords", []),
+                        ]
+                    )
+                )
+                if not any(term in searchable for term in terms):
+                    continue
+            if group is not None:
+                if group in labels:
+                    if full_row is None:
+                        full_row = db.execute(
+                            "SELECT * FROM projects WHERE id=?", (row["id"],)
+                        ).fetchone()
+                    projects.append(describe(full_row, member=key))
                 continue
-        if group is not None:
-            if group in labels:
-                project = db.execute(
-                    "SELECT * FROM projects WHERE id=?", (row["id"],)
-                ).fetchone()
-                projects.append(describe(project))
-            continue
-        for key, tag in labels.items():
-            number, name = pokedex().get(key, (None, tag))
-            entry = groups.setdefault(
-                key, {"key": key, "name": name, "number": number, "count": 0}
-            )
-            entry["count"] += 1
+            for species_key, tag in labels.items():
+                number, name = pokedex().get(species_key, (None, tag))
+                entry = groups.setdefault(
+                    species_key,
+                    {"key": species_key, "name": name, "number": number, "count": 0},
+                )
+                entry["count"] += 1
     if group is not None:
         return {"name": group_name, "projects": projects}
     return {
@@ -113,17 +133,21 @@ def browse(db, group, query):
     }
 
 
-def nas_available(db, project_id=None):
+def nas_available(db, project_id=None, member=None):
     if project_id is None:
+        if member is not None:
+            return False
         sources = db.execute("SELECT root, identity FROM sources")
     else:
         sources = db.execute(
-            "SELECT s.root, s.identity FROM sources s JOIN projects p ON p.root=s.root "
+            "SELECT s.root, s.identity, p.metadata FROM sources s JOIN projects p ON p.root=s.root "
             "WHERE p.id=? AND p.missing=0",
             (project_id,),
         )
     return any(
-        Path(source["root"]).is_relative_to(NAS_VOLUME) and online(source)
+        Path(source["root"]).is_relative_to(NAS_VOLUME)
+        and (member is None or member in json.loads(source["metadata"] or "{}").get("members", {}))
+        and online(source)
         for source in sources
     )
 
@@ -231,7 +255,9 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     with closing(sqlite3.connect(self.server.home / "catalog.sqlite3")) as db:
                         db.row_factory = sqlite3.Row
-                        ready = nas_available(db, params.get("project", [None])[0])
+                        ready = nas_available(
+                            db, params.get("project", [None])[0], params.get("member", [None])[0]
+                        )
                 finally:
                     NAS_PROBE.release()
             return self.respond(200, {"ready": ready}, headers=headers)
@@ -312,12 +338,14 @@ class Handler(BaseHTTPRequestHandler):
             source = db.execute(
                 "SELECT * FROM sources WHERE root=?", (row["root"],)
             ).fetchone()
-            if not post and "cached" in params:
-                return self.respond(200, describe(row, True))
             if not post:
-                return self.respond(
-                    200, {**describe(row, True), "online": online(source)}
-                )
+                member = params.get("member", [None])[0]
+                if member is not None and member not in project_labels(row)[2].get("members", {}):
+                    return self.respond(404, {"error": "This collection member is absent."})
+                data = describe(row, True, member)
+                if "cached" not in params:
+                    data["online"] = online(source)
+                return self.respond(200, data)
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 16384:
                 return self.respond(400, {"error": "Invalid action data."})

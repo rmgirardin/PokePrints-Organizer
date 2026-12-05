@@ -60,8 +60,8 @@ def build(destination):
         info.update(
             CFBundleIdentifier="local.pokeprints.catalog",
             CFBundleName="PokePrints",
-            CFBundleShortVersionString="1.0.1",
-            CFBundleVersion="3",
+            CFBundleShortVersionString="1.1.0",
+            CFBundleVersion="5",
             LSUIElement=True,
         )
         plist.write_bytes(plistlib.dumps(info))
