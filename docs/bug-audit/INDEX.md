@@ -13,7 +13,7 @@
 No audit performed yet.
 Audit confidence: Not assessed
 Findings updated: 2026-12-04
-Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 1 · Closed: 22
+Active findings: 24 (P0 3 · P1 6 · P2 14 · P3 1) · Awaiting countersign: 0 · Closed: 23
 
 ## Remaining areas from latest audit
 
@@ -50,7 +50,7 @@ Entire project. No audit performed yet.
 
 Verified, but not yet signed by 2 distinct verifiers.
 
-- BUG-047 [P2 · Verified · 1/2 codex] Invalid inventory references can leave new metadata templates behind — Initialization could create templates in earlier project folders before reporting a missing photo, shared file, or member file in a later project. — `catalog/library.py`
+(none)
 
 ## Closed
 
@@ -72,6 +72,7 @@ Verified, but not yet signed by 2 distinct verifiers.
 - BUG-043 [P2 · Verified · 3/2 codex,claude,gemini] Reloading a hand-edited correction can silently ignore it — A misspelled field can clear a prior correction while reload reports success. A valid photo entered with a ./ prefix can silently fall back to another cover. — `catalog/metadata.py`
 - BUG-044 [P2 · Verified · 3/2 codex,claude,gemini] A locked title can prevent saving an unrelated browser correction — A multiline portable title can block saving an editable species correction with a false conflict. — `catalog/web/app.js`
 - BUG-046 [P2 · Verified · 3/2 codex,claude,gemini] Pre-supported slicer projects have no Open file action — Opening a CHITUBOX or Lychee original required an extra Finder round trip for files already in the project inventory. — `catalog/app.py`
+- BUG-047 [P2 · Verified · 2/2 codex,claude] Invalid inventory references can leave new metadata templates behind — Initialization could create templates in earlier project folders before reporting a missing photo, shared file, or member file in a later project. — `catalog/library.py`
 - BUG-025 [P3 · Verified · 2/2 codex,claude] Rescanning a removed photo leaves its thumbnail on the Mac — A project photo removed during a successful rescan can leave a smaller local copy after the catalog releases the full-size photo. — `catalog/library.py`, `catalog/app.py`
 - BUG-038 [P3 · Verified · 3/2 codex,claude,gemini] The private metadata file can appear in a published inventory — The gallery can list the metadata filename and size as project content, including when exporting an older cached inventory. — `catalog/library.py`
 - BUG-039 [P3 · Verified · 3/2 codex,claude,gemini] Invalid Unicode in a correction can hide which file needs repair — During a bulk import the error can omit the path of the metadata file preventing updates. — `catalog/metadata.py`
