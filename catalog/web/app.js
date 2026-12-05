@@ -37,6 +37,7 @@ const params = new URLSearchParams(location.search);
 const group = params.get("pokemon");
 function browseUrl(pokemon, query) {
   const url = new URL("/", location.origin);
+  if (params.get("gallery") === "1") url.searchParams.set("gallery", "1");
   if (pokemon !== null) url.searchParams.set("pokemon", pokemon);
   if (query) url.searchParams.set("q", query);
   return url;
@@ -569,4 +570,5 @@ async function detail(id) {
   }
 }
 const id = location.pathname.split("/")[2];
+document.querySelector(".brand").href = browseUrl(null, "");
 (id ? detail(id) : library()).catch((e) => notice(e.message));

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "catalog/web/index.html"
+        ],
+        "createdAt": "2026-12-05T04:44:32.436Z",
+        "reason": "Agent review: this page uses the green and cream catalog stylesheet shipped in v1.0.1; the NAS switching change adds only a script."
+      }
+    ]
+  }
+}

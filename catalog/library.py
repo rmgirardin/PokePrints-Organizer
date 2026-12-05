@@ -95,6 +95,16 @@ def species(name):
     return {labels[token] for token in pattern.findall(words(name))}
 
 
+def canonical_species(name):
+    return matcher()[1].get(words(name), name)
+
+
+def species_groups(tags):
+    return {words(tag) or tag: tag for tag in map(canonical_species, tags)} or {
+        "": "Unassigned"
+    }
+
+
 def root_identity(path):
     return directory_identity(path.stat())
 

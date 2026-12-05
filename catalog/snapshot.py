@@ -14,7 +14,7 @@ from contextlib import closing
 from html import escape
 from pathlib import Path
 
-from library import HERE, PHOTO, describe, words
+from library import HERE, PHOTO, describe, matcher, species_groups, words
 from metadata import PHOTO_CATEGORIES
 
 MOUNT = "/tools/pokeprints/"
@@ -26,6 +26,7 @@ def page(title, content):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>{escape(title)} · PokePrints</title>
 <link rel="stylesheet" href="{MOUNT}style.css"><script defer src="{MOUNT}browse.js"></script>
+<script defer src="{MOUNT}switch.js"></script>
 </head><body><header><a class="brand" href="{MOUNT}"><span class="mark" aria-hidden="true"></span>PokePrints</a>
 <span>Photo catalog</span></header><main>{content}</main></body></html>"""
 
@@ -60,7 +61,7 @@ def photo_tag(key, description, lazy=True):
     return f'<img src="{MOUNT}photos/{key}.jpg" alt="{escape(description)}"{loading}>'
 
 
-def render_project(data, photos):
+def render_project(data, photos, groups):
     project_id = str(uuid.UUID(data["id"]))
     title = escape(data["title"])
     tags = escape(" · ".join(data["tags"]))
@@ -85,9 +86,9 @@ def render_project(data, photos):
         if photo_list
         else '<span class="empty-cover">No cover photo</span>'
     )
-    keys = escape(json.dumps([words(tag) for tag in data["tags"]]))
-    card = f'<a class="card" data-species="{keys}" href="{url}">{cover}<div class="card-body"><strong>{title}</strong><p class="meta">{meta}</p></div></a>'
-    groups = {name: [] for name in PHOTO_CATEGORIES}
+    group_keys = escape(json.dumps(list(groups)))
+    card = f'<a class="card" data-pokemon="{group_keys}" href="{url}">{cover}<div class="card-body"><strong>{title}</strong><p class="meta">{meta}</p></div></a>'
+    albums = {name: [] for name in PHOTO_CATEGORIES}
     for index, f in enumerate(photo_list):
         image = photo_tag(photos[f["asset"]], f["path"], lazy=index > 0)
         info = data["photos"].get(f["path"], {})
@@ -101,12 +102,12 @@ def render_project(data, photos):
             ]
             if label
         )
-        groups[info.get("category", "Other")].append(
+        albums[info.get("category", "Other")].append(
             f'<figure>{image}<figcaption class="meta">{caption}</figcaption></figure>'
         )
     album = "".join(
         (f"<h2>{category}</h2>" if data["photos"] else "") + "".join(figures)
-        for category, figures in groups.items()
+        for category, figures in albums.items()
         if figures
     )
     related = ""
@@ -137,7 +138,7 @@ def render_project(data, photos):
     )
     body = f"""<a class="back" href="{MOUNT}">← Print library</a><h1>{title}</h1>
 <p class="meta">{meta}</p><p class="meta" id="handoff" hidden><a target="_blank" rel="noopener noreferrer"
-href="{handoff}">Open on this Mac</a> · Requires the local catalog to be running.</p>
+href="{handoff}#parts">Open on this Mac</a> · Requires the local catalog to be running.</p>
 {album or "<p>No cached photos.</p>"}
 <details><summary>Files ({len(files)})</summary><ul>{inventory}</ul></details>{related}"""
     return card, page(data["title"], body)
@@ -180,7 +181,7 @@ def export_gallery(home, previous=None):
                     )
                     for m in project["members"]
                 )
-        cards, images = [], {}
+        cards, images, groups, extra_paths = [], {}, {}, []
         for project in sorted(projects, key=lambda p: (p["title"].casefold(), p["id"])):
             for f in project["files"] + project["sharedPhotos"]:
                 key = f["asset"]
@@ -188,9 +189,13 @@ def export_gallery(home, previous=None):
                     if not re.fullmatch("[0-9a-f]{64}", key):
                         raise ValueError("Invalid cached photo reference.")
                     images[key] = export_photo(home / "assets" / key, photos)
-            card, detail = render_project(project, images)
+            labels = species_groups(project["tags"])
+            card, detail = render_project(project, images, labels)
             if project["listCard"]:
+                groups.update(labels)
                 cards.append(card)
+            else:
+                extra_paths.append(project["id"] + ("/" + project["member"] if project.get("member") else ""))
             directory = site / "projects" / str(uuid.UUID(project["id"]))
             if project.get("member"):
                 directory /= project["member"]
@@ -212,9 +217,23 @@ def export_gallery(home, previous=None):
                     if hashlib.sha256(file.read_bytes()).hexdigest() != key:
                         raise ValueError("Previous snapshot photo is incomplete.")
         date = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime())
-        body = f"""<div class="heading"><h1>Print library</h1><input id="search" type="search"
+        aliases = {
+            alias: key
+            for alias, label in matcher()[1].items()
+            if (key := words(label)) in groups and alias != key
+        }
+        sorted_groups = sorted(
+            groups.items(), key=lambda item: (not item[0], item[1].casefold())
+        )
+        options = "".join(
+            f'<option value="{escape(key)}">{escape(label)}</option>'
+            for key, label in sorted_groups
+        )
+        body = f"""<div class="heading"><h1>Print library</h1>
+<select id="pokemon" data-aliases="{escape(json.dumps(aliases))}" aria-label="Filter by Pokémon"><option>All Pokémon</option>{options}</select>
+<input id="search" type="search"
 aria-label="Search projects or Pokémon" placeholder="Search projects or Pokémon"></div>
-<p class="meta">Snapshot · {date}</p><div class="cards">{"".join(cards)}</div>
+<p class="meta">Snapshot · {date}</p><div class="cards" data-extra-paths="{escape(json.dumps(extra_paths))}">{"".join(cards)}</div>
 <p id="no-matches" hidden>No matching projects.</p>"""
         if not cards:
             body += "<p>No projects in this snapshot.</p>"
@@ -225,6 +244,7 @@ aria-label="Search projects or Pokémon" placeholder="Search projects or Pokémo
                 "\nfigure{margin:1.5rem 0}figure img{display:block;max-width:100%;max-height:75vh;object-fit:contain}ul{padding-left:0}details{margin-top:1.5rem}\n"
             )
         shutil.copyfile(TEMPLATES / "browse.js", site / "browse.js")
+        shutil.copyfile(TEMPLATES / "switch.js", site / "switch.js")
         shutil.copyfile(TEMPLATES / "_headers", stage / "public/_headers")
         shutil.copyfile(TEMPLATES / "wrangler.jsonc", stage / "wrangler.jsonc")
         stage.rename(snapshot)
