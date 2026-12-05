@@ -1,0 +1,63 @@
+--- a/catalog/web/app.js
++++ b/catalog/web/app.js
+@@ -381,11 +381,11 @@
+   $("metadata-location").textContent = "Metadata file: " + project.root + "/" + project.folder + "/pokeprints.json";
+   function editorChanges() {
+     const changes = {};
+-    if (form.elements.title.value !== project.title)
++    if (!form.elements.title.disabled && form.elements.title.value !== project.title)
+       changes.title = form.elements.title.value;
+-    if (form.elements.tags.value !== project.tags.join(", "))
++    if (!form.elements.tags.disabled && form.elements.tags.value !== project.tags.join(", "))
+       changes.tags = form.elements.tags.value.split(",");
+-    if (form.elements.cover.value !== (project.chosenCover || ""))
++    if (!form.elements.cover.disabled && form.elements.cover.value !== (project.chosenCover || ""))
+       changes.cover = form.elements.cover.value;
+     return changes;
+   }
+@@ -433,7 +433,9 @@
+       );
+     }
+     form.hidden = false;
+-    form.elements.title.focus();
++    const firstEditable = form.querySelector("input:enabled, select:enabled");
++    form.querySelector('button[type="submit"]').disabled = !firstEditable;
++    (firstEditable || $("reload-metadata")).focus();
+   };
+   $("cancel").onclick = () => {
+     form.hidden = true;
+--- a/catalog/web/style.css
++++ b/catalog/web/style.css
+@@ -164,6 +164,8 @@
+ button:hover:enabled {
+   border-color: #456852;
+ }
++input:disabled,
++select:disabled,
+ button:disabled {
+   opacity: 0.45;
+   cursor: default;
+--- a/catalog/tests/part-selection.cjs
++++ b/catalog/tests/part-selection.cjs
+@@ -96,6 +96,21 @@
+       assert.equal(await page.locator("canvas[data-original=yes]").count(), 1);
+       assert.equal(modelRequests, count);
+     }
++    execFileSync("python3", ["-c", [
++      "import sqlite3, sys",
++      "with sqlite3.connect(sys.argv[1]) as db:",
++      "    db.execute('UPDATE projects SET metadata=? WHERE id=?', (sys.argv[2], sys.argv[3]))",
++    ].join("\n"), path.join(home, "catalog.sqlite3"), JSON.stringify({title: "Egg\nStand"}), project.id]);
++    await page.reload();
++    await page.click("#edit");
++    assert.equal(await page.locator("[name=title]").isDisabled(), true);
++    assert.equal(await page.evaluate(() => document.activeElement.name), "tags");
++    await page.locator("[name=tags]").fill("Pikachu");
++    const saved = page.waitForResponse(r => r.url().endsWith("/edit"));
++    await page.click('#editor button[type="submit"]');
++    assert.equal((await saved).status(), 200);
++    await page.waitForFunction(() => document.querySelector("#project-meta").textContent.includes("Pikachu"));
++    assert.equal(await page.locator("#title").textContent(), "Egg\nStand");
+     console.log("Delayed saves preserved the selected preview and refreshed original-file actions.");
+   } finally {
+     if (browser) await browser.close();
