@@ -1,0 +1,175 @@
+--- a/catalog/library.py
++++ b/catalog/library.py
+@@ -17,7 +17,7 @@
+ from functools import lru_cache
+ from pathlib import Path
+ 
+-from metadata import FILENAME, initialize_metadata, read_metadata
++from metadata import FILENAME, initialize_metadata, metadata_template, read_metadata
+ 
+ HERE = Path(__file__).resolve().parent
+ PHOTO = {
+@@ -504,6 +504,36 @@
+     """The previously scanned source or project is unavailable."""
+ 
+ 
++def initialize_project(db, directory, fd, project_id):
++    if read_metadata(directory, fd) is not None:
++        return 0
++    # Reserve portable fields before publishing them. A crash or later project
++    # failure must not let the editor acknowledge a change that the file hides.
++    with db:
++        db.execute("BEGIN IMMEDIATE")
++        row = db.execute(
++            "SELECT title,tags,cover,metadata FROM projects WHERE id=?", (project_id,)
++        ).fetchone()
++        template = metadata_template(row)
++        overrides = {k: v for k, v in template.items() if v is not None}
++        db.execute(
++            "UPDATE projects SET metadata=? WHERE id=?",
++            (json.dumps(overrides), project_id),
++        )
++    try:
++        return int(initialize_metadata(fd, template))
++    except (OSError, ValueError):
++        try:
++            os.stat(FILENAME, dir_fd=fd, follow_symlinks=False)
++        except FileNotFoundError:
++            with db:
++                db.execute(
++                    "UPDATE projects SET metadata=? WHERE id=?",
++                    (row["metadata"], project_id),
++                )
++        raise
++
++
+ def refresh_metadata(home, root, initialize=False, project_id=None):
+     """Refresh just the catalogued folders and their sidecars without loading assets."""
+     root = root.resolve()
+@@ -515,10 +545,7 @@
+             raise MetadataSourceUnavailable(
+                 f"Reconnect the previously scanned source: {root}"
+             )
+-        # Initialization copies Mac edits into files that take precedence over those edits.
+-        if initialize:
+-            db.execute("BEGIN IMMEDIATE")
+-        query = "SELECT id, folder, identity, title, tags, cover FROM projects WHERE root=? AND missing=0"
++        query = "SELECT id, folder, identity FROM projects WHERE root=? AND missing=0"
+         params = [str(root)]
+         if project_id is not None:
+             query += " AND id=?"
+@@ -557,7 +584,7 @@
+                 if directory_identity(os.fstat(fd)) != row["identity"]:
+                     raise ValueError(f"Project changed during refresh: {directory}")
+                 if initialize:
+-                    created += initialize_metadata(fd, row)
++                    created += initialize_project(db, directory, fd, row["id"])
+                 staged.append((read_metadata(directory, fd), row["id"]))
+             finally:
+                 os.close(fd)
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -8,7 +8,7 @@
+ import threading
+ import time
+ import unittest
+-from concurrent.futures import ThreadPoolExecutor, TimeoutError
++from concurrent.futures import ThreadPoolExecutor
+ from contextlib import closing, contextmanager
+ from http.client import HTTPConnection, IncompleteRead
+ from pathlib import Path
+@@ -447,13 +447,60 @@
+                 self.assertTrue(paused.wait(5))
+                 result = pool.submit(edit)
+                 try:
+-                    with self.assertRaises(TimeoutError):
+-                        result.result(timeout=0.1)
++                    self.assertEqual(result.result(timeout=3), 409)
+                 finally:
+                     resume.set()
+                 self.assertEqual(init.result(), (1, 1))
+                 self.assertEqual(result.result(), 409)
+         self.assertEqual(library.describe(self.rows()[0])["title"], "First")
++
++    def test_later_init_failure_keeps_published_fields_protected(self):
++        first = self.source / "January 2026/Togepi Egg Display"
++        shutil.copytree(first, first.with_name("Zoroark"))
++        self.scan()
++        with closing(library.connect(self.home)) as db, db:
++            db.execute("UPDATE projects SET title='Saved'")
++        original = library.initialize_metadata
++        attempts = []
++
++        def fail_second(fd, template):
++            attempts.append(True)
++            if len(attempts) == 2:
++                raise OSError(errno.ENOSPC, "full")
++            return original(fd, template)
++
++        with (
++            patch.object(library, "initialize_metadata", side_effect=fail_second),
++            self.assertRaises(OSError),
++        ):
++            library.refresh_metadata(self.home, self.source, True)
++        rows = self.rows()
++        published = next(
++            row
++            for row in rows
++            if (self.source / row["folder"] / "pokeprints.json").exists()
++        )
++        other = next(row for row in rows if row["id"] != published["id"])
++        self.assertIsNone(other["metadata"])
++        with self.serve() as port, closing(HTTPConnection("127.0.0.1", port)) as client:
++            for row, status in [(published, 409), (other, 200)]:
++                client.request(
++                    "POST",
++                    "/api/projects/" + row["id"] + "/edit",
++                    '{"title":"New title"}',
++                    {
++                        "Origin": f"http://127.0.0.1:{port}",
++                        "Content-Type": "application/json",
++                    },
++                )
++                response = client.getresponse()
++                self.assertEqual(response.status, status)
++                response.read()
++        self.assertEqual(library.refresh_metadata(self.home, self.source, True), (1, 2))
++        self.assertEqual(
++            {library.describe(row)["title"] for row in self.rows()},
++            {"Saved", "New title"},
++        )
+ 
+     @unittest.skipUnless(sys.platform == "darwin", "uses directory birth time")
+     def test_uniform_remount_keeps_project_id_and_rejects_a_content_mismatch(self):
+--- a/catalog/metadata.py
++++ b/catalog/metadata.py
+@@ -73,19 +73,22 @@
+         raise ValueError(f"{path}: {exc}") from exc
+ 
+ 
+-def initialize_metadata(directory_fd, row):
++def metadata_template(row):
++    return {
++        "title": row["title"],
++        "pokemon": json.loads(row["tags"]) if row["tags"] else None,
++        "cover": row["cover"],
++        "notes": None,
++    }
++
++
++def initialize_metadata(directory_fd, template):
+     """Publish a complete template without replacing an existing sidecar."""
+     try:
+         os.stat(FILENAME, dir_fd=directory_fd, follow_symlinks=False)
+         return False
+     except FileNotFoundError:
+         pass
+-    template = {
+-        "title": row["title"],
+-        "pokemon": json.loads(row["tags"]) if row["tags"] else None,
+-        "cover": row["cover"],
+-        "notes": None,
+-    }
+     content = (json.dumps(template, ensure_ascii=False, indent=2) + "\n").encode()
+     if len(content) > 65536:
+         raise ValueError("Existing corrections exceed the 64 KiB metadata limit.")
