@@ -1,0 +1,78 @@
+--- a/catalog/web/app.js
++++ b/catalog/web/app.js
+@@ -378,7 +378,23 @@
+   $("project-notes").textContent = project.notes || "";
+   $("project-notes").hidden = !project.notes;
+   $("metadata-location").textContent = "Metadata file: " + project.root + "/" + project.folder + "/pokeprints.json";
++  function editorChanges() {
++    const changes = {};
++    if (form.elements.title.value !== project.title)
++      changes.title = form.elements.title.value;
++    if (form.elements.tags.value !== project.tags.join(", "))
++      changes.tags = form.elements.tags.value.split(",");
++    if (form.elements.cover.value !== (project.chosenCover || ""))
++      changes.cover = form.elements.cover.value;
++    return changes;
++  }
+   $("reload-metadata").onclick = async () => {
++    if (Object.keys(editorChanges()).length) {
++      notice("Save or cancel your Mac edits before reloading the file.");
++      return;
++    }
++    form.inert = true;
++    $("edit").disabled = true;
+     try {
+       await request(endpoint(id) + "/metadata", {});
+       form.hidden = true;
+@@ -386,6 +402,9 @@
+       notice("Metadata reloaded.");
+     } catch (e) {
+       notice(e.message);
++    } finally {
++      form.inert = false;
++      $("edit").disabled = false;
+     }
+   };
+   $("edit").onclick = () => {
+@@ -421,13 +440,7 @@
+   form.onsubmit = async (event) => {
+     event.preventDefault();
+     try {
+-      const changes = {};
+-      if (form.elements.title.value !== project.title)
+-        changes.title = form.elements.title.value;
+-      if (form.elements.tags.value !== project.tags.join(", "))
+-        changes.tags = form.elements.tags.value.split(",");
+-      if (form.elements.cover.value !== (project.chosenCover || ""))
+-        changes.cover = form.elements.cover.value;
++      const changes = editorChanges();
+       await request(endpoint(id) + "/edit", changes);
+       form.hidden = true;
+       await detail(id);
+--- a/catalog/web/index.html
++++ b/catalog/web/index.html
+@@ -49,6 +49,7 @@
+         <p id="project-notes" hidden></p>
+         <form id="editor" hidden>
+           <p class="meta" id="metadata-location"></p>
++          <p class="meta">Save changes here for this Mac. To keep a correction with the models, edit the metadata file and reload it.</p>
+           <button type="button" id="reload-metadata">Reload metadata file</button>
+           <label>Title<input name="title" required maxlength="512" /></label
+           ><label>Pokémon, separated by commas<input name="tags" /></label>
+--- a/catalog/tests/part-selection.cjs
++++ b/catalog/tests/part-selection.cjs
+@@ -33,6 +33,14 @@
+     await page.goto(origin + "/projects/" + project.id + "#parts");
+     await page.waitForFunction(() => document.querySelector("#mesh-info").textContent.includes("triangles"));
+     const options = await page.locator("#part option").allTextContents();
++
++    await page.click("#edit");
++    await page.locator("[name=title]").fill("Unsaved title");
++    await page.click("#reload-metadata");
++    assert.equal(await page.locator("#editor").isVisible(), true);
++    assert.equal(await page.locator("[name=title]").inputValue(), "Unsaved title");
++    assert.match(await page.locator("#notice").textContent(), /Save or cancel/);
++    await page.click("#cancel");
+ 
+     for (const duringLoad of [false, true]) {
+       const target = options[duringLoad ? 0 : 1];
