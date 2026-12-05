@@ -1,0 +1,77 @@
+--- a/catalog/library.py
++++ b/catalog/library.py
+@@ -13,7 +13,7 @@
+ import tempfile
+ import unicodedata
+ import uuid
+-from contextlib import closing
++from contextlib import closing, contextmanager
+ from functools import lru_cache
+ from pathlib import Path
+ 
+@@ -352,15 +352,21 @@
+     return projects, direct_files
+ 
+ 
++@contextmanager
++def inventory_lock(home, wait=True):
++    home.mkdir(parents=True, exist_ok=True)
++    with (home / "scan.lock").open("a") as lock:
++        flags = fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB
++        fcntl.flock(lock, flags)
++        yield
++
++
+ def scan(home, root, layout):
+     home, root = home.resolve(), root.resolve(strict=True)
+     identity = root_identity(root)
+     if home == root or root in home.parents or home in root.parents:
+         raise ValueError("Choose a catalog storage directory separate from the source.")
+-    home.mkdir(parents=True, exist_ok=True)
+-    # Only scanners share this lock. The browser can save edits while a scan copies files.
+-    with (home / "scan.lock").open("a") as lock, closing(connect(home)) as db:
+-        fcntl.flock(lock, fcntl.LOCK_EX)
++    with inventory_lock(home), closing(connect(home)) as db:
+         cache = home / "assets"
+         cache.mkdir(exist_ok=True)
+         # Reclaim only files that this catalog previously referenced or actually created.
+@@ -486,8 +492,7 @@
+ def refresh_metadata(home, root, initialize=False, project_id=None):
+     """Refresh just the catalogued folders and their sidecars without loading assets."""
+     root = root.resolve(strict=True)
+-    with closing(connect(home)) as db, (home / "scan.lock").open("a") as lock:
+-        fcntl.flock(lock, fcntl.LOCK_EX)
++    with inventory_lock(home, wait=project_id is None), closing(connect(home)) as db:
+         source = db.execute(
+             "SELECT * FROM sources WHERE root=?", (str(root),)
+         ).fetchone()
+--- a/catalog/app.py
++++ b/catalog/app.py
+@@ -283,9 +283,10 @@
+             if not isinstance(data, dict):
+                 return self.respond(400, {"error": "Invalid action data."})
+             if match[2] == "metadata":
+-                refresh_metadata(
+-                    self.server.home, Path(row["root"]), project_id=row["id"]
+-                )
++                try:
++                    refresh_metadata(self.server.home, Path(row["root"]), project_id=row["id"])
++                except BlockingIOError:
++                    return self.respond(409, {"error": "A scan or metadata refresh is running. Try again after it finishes."})
+                 return self.respond(200, {"ok": True})
+             files = project_files(row)
+             if match[2] == "edit":
+--- a/catalog/tests/test_catalog.py
++++ b/catalog/tests/test_catalog.py
+@@ -487,6 +487,11 @@
+                 "Origin": f"http://127.0.0.1:{port}",
+                 "Content-Type": "application/json",
+             }
++            with library.inventory_lock(self.home):
++                client.request("POST", endpoint + "/metadata", "{}", headers)
++                response = client.getresponse()
++                self.assertEqual(response.status, 409)
++                self.assertIn("running", json.load(response)["error"])
+             for action, payload, expected in [
+                 ("metadata", {}, 200),
+                 ("edit", {"title": "Ignored"}, 409),
